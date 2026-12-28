@@ -3,6 +3,9 @@ import type { FormEvent, ReactNode } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowRight, BookOpen, Check, Globe2, Menu, Moon, Sun, X } from 'lucide-react'
 import { AuthProvider, useAuth } from './auth'
+import FlashcardsPage from './FlashcardsPage'
+import VoicePracticePage from './VoicePracticePage'
+import TutorPage from './TutorPage'
 
 type TeachingLanguage = 'en' | 'hi'
 type Pricing = {
@@ -44,6 +47,9 @@ function AppContent() {
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/profile" element={<ProfileRoute />} />
         <Route path="/dashboard" element={<DashboardRoute />} />
+        <Route path="/flashcards" element={<FlashcardsPage />} />
+        <Route path="/voice" element={<VoicePracticePage />} />
+        <Route path="/tutor" element={<TutorPage />} />
         <Route path="/courses" element={<CourseCatalogue />} />
         <Route path="/courses/:slug" element={<LearningPath />} />
         <Route path="/lessons/:slug" element={<LessonPlayer />} />
@@ -99,6 +105,9 @@ function Header({ language, setLanguage, dark, setDark }: {
         </button>
         {account ? <>
           <NavLink to="/dashboard" className="nav-link">Dashboard</NavLink>
+          <NavLink to="/flashcards" className="nav-link">Flashcards</NavLink>
+          <NavLink to="/voice" className="nav-link">Voice practice</NavLink>
+          <NavLink to="/tutor" className="nav-link">Czech tutor</NavLink>
           <NavLink to="/profile" className="nav-link max-w-36 truncate">{account.displayName}</NavLink>
           <button className="button-secondary !px-4 !py-2.5" onClick={() => void handleLogout()}>Sign out</button>
         </> : <>
@@ -125,6 +134,10 @@ function Header({ language, setLanguage, dark, setDark }: {
         <LanguageSelect language={language} onChange={setLanguage} />
         {account ? <>
           <NavLink onClick={() => setMenuOpen(false)} to="/profile" className="nav-link">Profile</NavLink>
+          <NavLink onClick={() => setMenuOpen(false)} to="/flashcards" className="nav-link">Flashcards</NavLink>
+          <NavLink onClick={() => setMenuOpen(false)} to="/voice" className="nav-link">Voice practice</NavLink>
+          <NavLink onClick={() => setMenuOpen(false)} to="/tutor" className="nav-link">Czech tutor</NavLink>
+          <NavLink onClick={() => setMenuOpen(false)} to="/dashboard" className="nav-link">Dashboard</NavLink>
           <button className="button-secondary w-full" onClick={() => void handleLogout()}>Sign out</button>
         </> : <>
           <NavLink onClick={() => setMenuOpen(false)} to="/login" className="nav-link">Sign in</NavLink>
@@ -820,6 +833,10 @@ function Dashboard() {
   return <main className="mx-auto min-h-[70vh] max-w-6xl px-5 py-12 sm:px-8 sm:py-16">
     <p className="text-sm font-extrabold uppercase tracking-[.18em] text-cobalt">Student dashboard</p>
     <h1 className="mt-2 text-4xl font-black">Your learning journey</h1>
+    <div className="mt-5 flex flex-wrap gap-3">
+      <Link to="/flashcards" className="button-primary inline-flex">Review flashcards</Link>
+      <Link to="/voice" className="button-secondary inline-flex">Listening & speaking</Link>
+    </div>
     {error && <p role="alert" className="mt-6 rounded-2xl bg-rose-50 p-4 text-sm text-rose-700">{error}</p>}
     {dashboard && <>
       <div className="mt-8 grid gap-4 sm:grid-cols-3">

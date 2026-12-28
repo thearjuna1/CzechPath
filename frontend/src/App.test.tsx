@@ -207,6 +207,173 @@ describe('CzechPath public pages', () => {
     expect(screen.getAllByText(/Learner/).length).toBeGreaterThan(0)
   })
 
+  it('reveals a database-backed flashcard and saves the chosen SM-2 rating', async () => {
+    const user = userEvent.setup()
+    const card = {
+      vocabularyId: 31,
+      czechText: 'Děkuji',
+      pronunciation: 'DYEH-koo-yee',
+      czechExample: 'Děkuji za pomoc.',
+      teachingText: 'Thank you',
+      secondaryText: 'Use for thanks',
+      lessonTitle: 'Hello and polite words',
+      repetitions: 0,
+      intervalDays: 0,
+      easeFactor: 2.5,
+      dueAt: null,
+    }
+    let reviewed = false
+    const fetchMock = vi.mocked(fetch)
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path === '/api/auth/me') return jsonResponse({
+        id: 8,
+        email: 'learner@example.test',
+        emailVerified: true,
+        displayName: 'Learner',
+        teachingLanguage: 'en',
+        dailyXpGoal: 20,
+        timezone: 'Europe/Prague',
+        voiceGender: 'FEMALE',
+        avatarUrl: null,
+      })
+      if (path === '/api/auth/csrf') return jsonResponse({ token: 'csrf-test-token' })
+      if (path === '/api/flashcards/due?limit=50') return jsonResponse(reviewed ? [] : [card])
+      if (path === '/api/flashcards/stats') return jsonResponse({
+        dueCards: 0, newCards: reviewed ? 0 : 1, masteredCards: 0,
+        reviewsToday: reviewed ? 1 : 0, totalReviews: reviewed ? 1 : 0,
+      })
+      if (path === '/api/flashcards/31/review') {
+        expect(new Headers(init?.headers).get('X-XSRF-TOKEN')).toBe('csrf-test-token')
+        expect(JSON.parse(String(init?.body))).toMatchObject({ quality: 5 })
+        reviewed = true
+        return jsonResponse({
+          vocabularyId: 31, quality: 5, repetitions: 1, intervalDays: 1,
+          easeFactor: 2.6, dueAt: '2026-12-29T10:00:00Z', idempotent: false,
+        })
+      }
+      return jsonResponse({ message: 'Unexpected request.' }, 404)
+    })
+    renderApp('/flashcards')
+
+    expect(await screen.findByText('Thank you')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Show Czech answer' }))
+    expect(screen.getByText('Děkuji')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Perfect · 5' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Review saved')
+    expect(await screen.findByText('You are all caught up.')).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledWith('/api/flashcards/31/review', expect.objectContaining({
+      method: 'POST',
+      credentials: 'same-origin',
+    }))
+  })
+
+  it('uses the typed pronunciation fallback and submits text for backend comparison', async () => {
+    const user = userEvent.setup()
+    let submittedTranscript = ''
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path === '/api/auth/me') return jsonResponse({
+        id: 8,
+        email: 'learner@example.test',
+        emailVerified: true,
+        displayName: 'Learner',
+        teachingLanguage: 'hi',
+        dailyXpGoal: 20,
+        timezone: 'Asia/Kolkata',
+        voiceGender: 'FEMALE',
+        avatarUrl: null,
+      })
+      if (path === '/api/auth/csrf') return jsonResponse({ token: 'csrf-test-token' })
+      if (path === '/api/voice/prompts?limit=50') return jsonResponse([{
+        vocabularyId: 31,
+        czechText: 'Děkuji',
+        pronunciation: 'DYEH-koo-yee',
+        czechExample: 'Děkuji za pomoc.',
+        meaning: 'धन्यवाद',
+        lessonTitle: 'Hello and polite words',
+      }])
+      if (path === '/api/voice/stats') return jsonResponse({
+        totalAttempts: 0, matchingAttempts: 0, practicedWords: 0,
+      })
+      if (path === '/api/voice/practice/31') {
+        submittedTranscript = JSON.parse(String(init?.body)).transcript
+        return jsonResponse({
+          vocabularyId: 31,
+          textMatch: submittedTranscript === 'Děkuji',
+          correctText: 'Děkuji',
+          matchingAttempts: 1,
+          totalAttempts: 1,
+          practicedWords: 1,
+          idempotent: false,
+        })
+      }
+      return jsonResponse({ message: 'Unexpected request.' }, 404)
+    })
+    renderApp('/voice')
+
+    expect(await screen.findByText('चेक सुनना और उच्चारण अभ्यास')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'चेक भाषण पहचान शुरू करें' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('आप उत्तर टाइप कर सकते हैं')
+    await user.type(screen.getByLabelText('पहचाना या टाइप किया गया चेक'), 'Děkuji')
+    await user.click(screen.getByRole('button', { name: 'पाठ मिलान जाँचें' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('ब्राउज़र का पाठ अपेक्षित चेक पाठ से मेल खाता है')
+    expect(submittedTranscript).toBe('Děkuji')
+  })
+
+  it('sends bilingual tutor questions through the authenticated API and renders the real response', async () => {
+    const user = userEvent.setup()
+    let saved = false
+    let sentBody: Record<string, unknown> | null = null
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path === '/api/auth/me') return jsonResponse({
+        id: 8,
+        email: 'learner@example.test',
+        emailVerified: true,
+        displayName: 'Learner',
+        teachingLanguage: 'hi',
+        dailyXpGoal: 20,
+        timezone: 'Asia/Kolkata',
+        voiceGender: 'FEMALE',
+        avatarUrl: null,
+      })
+      if (path === '/api/auth/csrf') return jsonResponse({ token: 'csrf-test-token' })
+      if (path === '/api/tutor/conversations') return jsonResponse(saved ? [{
+        id: 9,
+        title: 'Děkuji का अर्थ क्या है?',
+        teachingLanguage: 'hi',
+        updatedAt: '2026-12-28T12:00:00Z',
+        version: 0,
+      }] : [])
+      if (path === '/api/tutor/chat') {
+        expect(new Headers(init?.headers).get('X-XSRF-TOKEN')).toBe('csrf-test-token')
+        sentBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+        saved = true
+        return jsonResponse({
+          conversation: {
+            id: 9, title: 'Děkuji का अर्थ क्या है?', teachingLanguage: 'hi',
+            updatedAt: '2026-12-28T12:00:00Z', version: 0,
+          },
+          userMessage: { id: 11, role: 'user', content: 'Děkuji का अर्थ क्या है?', createdAt: '2026-12-28T12:00:00Z' },
+          assistantMessage: { id: 12, role: 'assistant', content: 'Děkuji का अर्थ धन्यवाद है।', createdAt: '2026-12-28T12:00:01Z' },
+        })
+      }
+      return jsonResponse({ message: 'Unexpected request.' }, 404)
+    })
+    renderApp('/tutor')
+
+    expect(await screen.findByRole('heading', { name: 'आपके चेक भाषा शिक्षक' })).toBeInTheDocument()
+    await user.type(screen.getByLabelText('अपने चेक शिक्षक से पूछें'), 'Děkuji का अर्थ क्या है?')
+    await user.click(screen.getByRole('button', { name: 'प्रश्न भेजें' }))
+
+    expect(await screen.findByText('Děkuji का अर्थ धन्यवाद है।')).toBeInTheDocument()
+    expect(sentBody).toMatchObject({ message: 'Děkuji का अर्थ क्या है?', teachingLanguage: 'hi', conversationId: null })
+    expect(screen.getByRole('button', { name: 'बातचीत हटाएँ' })).toBeInTheDocument()
+  })
+
   it('logs in through the API and displays the authenticated learner profile', async () => {
     const user = userEvent.setup()
     vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {

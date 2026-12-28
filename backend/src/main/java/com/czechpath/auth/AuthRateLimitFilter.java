@@ -28,7 +28,8 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             return;
         }
         String path = request.getRequestURI();
-        int capacity = path.endsWith("/login") ? 10 : 5;
+        int capacity = path.endsWith("/login") ? 10
+                : path.matches("^/api/voice/practice/[0-9]+$") ? 20 : 5;
         Bucket bucket = bucket(request.getRemoteAddr() + ":" + path, capacity);
         if (!bucket.tryConsume(1)) {
             response.setStatus(429);
@@ -48,6 +49,8 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
                 || path.equals("/api/auth/verification/resend")
                 || path.equals("/api/auth/password-reset/request")
                 || path.equals("/api/auth/password-reset/complete")
+                || path.matches("^/api/voice/practice/[0-9]+$")
+                || path.equals("/api/tutor/chat")
                 || path.matches("^/api/curriculum/exercises/[0-9]+/submit$");
     }
 

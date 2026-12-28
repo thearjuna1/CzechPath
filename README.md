@@ -38,6 +38,16 @@ Phase 5 adds server-calculated XP, levels, timezone-aware streaks, weekly XP goa
 
 All gamification endpoints require authentication. Leaderboard participation is optional and email addresses are never returned. The dashboard reads MySQL-backed values only.
 
+## Phase 6 flashcards and Phase 7 voice practice
+
+Flashcards reuse published vocabulary and persist each learner's SM-2 schedule and review history. Voice practice uses browser-provided Czech speech synthesis and recognition when available, with an honest typed-answer fallback. CzechPath stores text-match outcomes, not raw audio or transcripts, and does not claim accent or phoneme scoring.
+
+## Phase 8 local AI tutor
+
+The tutor is wired to a locally hosted Ollama-compatible `/api/chat` endpoint. Set `CZECHPATH_TUTOR_BASE_URL` and `CZECHPATH_TUTOR_MODEL` in the backend environment; the model setting is required and no model or external AI service is installed or activated by CzechPath. Conversations and messages are stored per account in MySQL and can be deleted. If the local model is not configured or available, the API reports an explicit service-unavailable error rather than returning scripted tutor text.
+
+When the backend runs directly on the same host as Ollama, the default endpoint is `http://localhost:11434`. If the backend runs in a container, configure a reachable local host address such as `http://host.docker.internal:11434` only when the host service is intentionally accessible from that container.
+
 ## Requirements
 
 - Java 21
@@ -106,4 +116,4 @@ The workspace has no Git repository or remote. A secret-free GitHub Actions CI w
 
 ## Phase boundaries and external services
 
-Lessons, exercises, speech/AI, and payment checkout belong to later phase migrations when needed. Phase 2 makes no paid external API calls. Azure Speech, OpenAI, Cloudflare R2, Resend, Razorpay, and Dodo are optional later integrations that may incur usage, storage, email, or transaction fees; do not configure or enable them without approval. Their credentials are blank in `.env.example`. No payment or AI response is simulated.
+Payment checkout is not enabled and no payment or AI response is simulated. The AI tutor only calls the explicitly configured local model endpoint; no external AI provider is enabled. Azure Speech, OpenAI, Cloudflare R2, Resend, Razorpay, and Dodo are optional integrations that may incur usage, storage, email, or transaction fees; do not configure or enable them without approval. Their credentials are blank in `.env.example`.

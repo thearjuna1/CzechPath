@@ -54,3 +54,6 @@ czechpath:
   app-base-url: ${APP_BASE_URL:http://localhost:5173}
   mail-from: ${MAIL_FROM:no-reply@czechpath.local}
   avatar-storage-dir: ${AVATAR_STORAGE_DIR:data/avatars}
+  tutor:
+    base-url: ${CZECHPATH_TUTOR_BASE_URL:http://localhost:11434}
+    model: ${CZECHPATH_TUTOR_MODEL:}
