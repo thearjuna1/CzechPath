@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { apiRequest, useAuth } from './auth'
+import { useLanguage } from './i18n'
 import { createCzechRecognition, getCzechVoices, speakCzech } from './voice'
 import type { CzechRecognition } from './voice'
 
@@ -86,7 +87,7 @@ const words = {
 
 export default function VoicePracticePage() {
   const { account, loading: accountLoading } = useAuth()
-  const language = account?.teachingLanguage ?? 'en'
+  const { language } = useLanguage()
   const text = words[language]
   const [prompts, setPrompts] = useState<Prompt[]>([])
   const [stats, setStats] = useState<Stats | null>(null)
@@ -107,13 +108,13 @@ export default function VoicePracticePage() {
   const loadPractice = useCallback(async () => {
     setError('')
     const [availablePrompts, currentStats] = await Promise.all([
-      apiRequest<Prompt[]>('/api/voice/prompts?limit=50'),
+      apiRequest<Prompt[]>(`/api/voice/prompts?limit=50&language=${language}`),
       apiRequest<Stats>('/api/voice/stats'),
     ])
     setPrompts(availablePrompts)
     setStats(currentStats)
     setIndex((current) => Math.min(current, Math.max(0, availablePrompts.length - 1)))
-  }, [])
+  }, [language])
 
   useEffect(() => {
     if (!account) {
@@ -123,7 +124,7 @@ export default function VoicePracticePage() {
     let active = true
     setLoading(true)
     Promise.all([
-      apiRequest<Prompt[]>('/api/voice/prompts?limit=50'),
+      apiRequest<Prompt[]>(`/api/voice/prompts?limit=50&language=${language}`),
       apiRequest<Stats>('/api/voice/stats'),
     ]).then(([availablePrompts, currentStats]) => {
       if (!active) return
@@ -135,7 +136,7 @@ export default function VoicePracticePage() {
       if (active) setLoading(false)
     })
     return () => { active = false }
-  }, [account])
+  }, [account, language])
 
   useEffect(() => {
     const updateVoices = () => setVoices(getCzechVoices())
@@ -245,11 +246,11 @@ export default function VoicePracticePage() {
   return <main className="mx-auto min-h-[70vh] max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
     <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
       <div>
-        <p className="text-sm font-extrabold uppercase tracking-[.18em] text-cobalt">Phase 7 · browser speech</p>
+        <p className="text-sm font-extrabold uppercase tracking-[.18em] text-cobalt">CzechPath</p>
         <h1 className="mt-2 text-4xl font-black">{text.title}</h1>
         <p className="mt-3 max-w-2xl text-slate-600 dark:text-slate-300">{text.intro}</p>
       </div>
-      <Link to="/dashboard" className="text-sm font-bold text-cobalt">← Dashboard</Link>
+      <Link to="/dashboard" className="text-sm font-bold text-cobalt">← {language === 'hi' ? 'डैशबोर्ड' : 'Dashboard'}</Link>
     </div>
 
     {stats && <div className="mt-6 grid grid-cols-3 gap-3">
@@ -265,7 +266,7 @@ export default function VoicePracticePage() {
     {!loading && !error && !prompt && <section className="mt-8 rounded-3xl bg-white p-8 text-center shadow-card dark:bg-white/5">
       <p className="text-4xl" aria-hidden="true">🎧</p>
       <h2 className="mt-3 text-2xl font-black">{text.noPrompts}</h2>
-      <Link to="/courses" className="button-primary mt-5 inline-block">Browse lessons</Link>
+      <Link to="/courses" className="button-primary mt-5 inline-block">{language === 'hi' ? 'पाठ देखें' : 'Browse lessons'}</Link>
     </section>}
 
     {prompt && <section className="mt-8 rounded-3xl border border-slate-100 bg-white p-5 shadow-card dark:border-white/10 dark:bg-white/5 sm:p-8">

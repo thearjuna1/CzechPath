@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Navigate } from 'react-router-dom'
 import { apiRequest, useAuth } from './auth'
+import { useLanguage } from './i18n'
 
 type Conversation = {
   id: number
@@ -57,7 +58,7 @@ const copy = {
 
 export default function TutorPage() {
   const { account, loading: accountLoading } = useAuth()
-  const language = account?.teachingLanguage ?? 'en'
+  const { language } = useLanguage()
   const text = copy[language]
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [conversationId, setConversationId] = useState<number | null>(null)

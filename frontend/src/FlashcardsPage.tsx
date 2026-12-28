@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { apiRequest, useAuth } from './auth'
+import { useLanguage } from './i18n'
 
 type Flashcard = {
   vocabularyId: number
@@ -88,7 +89,7 @@ const copy = {
 
 export default function FlashcardsPage() {
   const { account, loading: accountLoading } = useAuth()
-  const language = account?.teachingLanguage ?? 'en'
+  const { language } = useLanguage()
   const text = copy[language]
   const [cards, setCards] = useState<Flashcard[]>([])
   const [stats, setStats] = useState<FlashcardStats | null>(null)
@@ -103,12 +104,12 @@ export default function FlashcardsPage() {
   const loadCards = useCallback(async () => {
     setError('')
     const [due, currentStats] = await Promise.all([
-      apiRequest<Flashcard[]>('/api/flashcards/due?limit=50'),
+      apiRequest<Flashcard[]>(`/api/flashcards/due?limit=50&language=${language}`),
       apiRequest<FlashcardStats>('/api/flashcards/stats'),
     ])
     setCards(due)
     setStats(currentStats)
-  }, [])
+  }, [language])
 
   useEffect(() => {
     if (!account) {
@@ -118,7 +119,7 @@ export default function FlashcardsPage() {
     let active = true
     setLoading(true)
     Promise.all([
-      apiRequest<Flashcard[]>('/api/flashcards/due?limit=50'),
+      apiRequest<Flashcard[]>(`/api/flashcards/due?limit=50&language=${language}`),
       apiRequest<FlashcardStats>('/api/flashcards/stats'),
     ]).then(([due, currentStats]) => {
       if (!active) return
@@ -130,7 +131,7 @@ export default function FlashcardsPage() {
       if (active) setLoading(false)
     })
     return () => { active = false }
-  }, [account])
+  }, [account, language])
 
   async function submitReview(quality: number) {
     if (!current || !revealed || busy) return
@@ -184,11 +185,11 @@ export default function FlashcardsPage() {
   return <main className="mx-auto min-h-[70vh] max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
     <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
       <div>
-        <p className="text-sm font-extrabold uppercase tracking-[.18em] text-cobalt">Phase 6 · SM-2</p>
+        <p className="text-sm font-extrabold uppercase tracking-[.18em] text-cobalt">SM-2</p>
         <h1 className="mt-2 text-4xl font-black">{text.title}</h1>
         <p className="mt-3 max-w-2xl text-slate-600 dark:text-slate-300">{text.intro}</p>
       </div>
-      <Link to="/dashboard" className="text-sm font-bold text-cobalt">← Dashboard</Link>
+      <Link to="/dashboard" className="text-sm font-bold text-cobalt">← {language === 'hi' ? 'डैशबोर्ड' : 'Dashboard'}</Link>
     </div>
 
     {stats && <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -214,7 +215,7 @@ export default function FlashcardsPage() {
       </h2>
       <p className="mt-2 text-sm text-slate-500">{text.intro}</p>
       {progressCount > 0 && <button type="button" className="button-secondary mt-5" onClick={() => void loadCards()}>{text.reload}</button>}
-      {progressCount === 0 && <Link className="button-primary mt-5 inline-block" to="/courses">Browse lessons</Link>}
+      {progressCount === 0 && <Link className="button-primary mt-5 inline-block" to="/courses">{language === 'hi' ? 'पाठ देखें' : 'Browse lessons'}</Link>}
     </section>}
 
     {current && <section className="mt-8 rounded-3xl border border-slate-100 bg-white p-5 shadow-card dark:border-white/10 dark:bg-white/5 sm:p-8">
