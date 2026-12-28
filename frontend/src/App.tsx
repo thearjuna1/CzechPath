@@ -1051,7 +1051,7 @@ function LessonPlayer() {
             <p className="text-xs font-black uppercase text-cobalt">{exercise.exerciseType.replaceAll('_', ' ')}</p>
             <p className="mt-2 font-bold">{exercise.promptText}</p>
             {exercise.passage && <p lang="cs" className="mt-3 rounded-xl bg-cream p-4 leading-7 text-slateink">{exercise.passage}</p>}
-            {['CORRECT_SPELLING','GRAMMAR_CORRECTION','FILL_IN_THE_BLANKS','TRANSLATION'].includes(exercise.exerciseType) && exercise.promptCzech && <p lang="cs" className="mt-2 text-lg">{exercise.promptCzech}</p>}
+            {['MULTIPLE_CHOICE','CORRECT_SPELLING','GRAMMAR_CORRECTION','FILL_IN_THE_BLANKS'].includes(exercise.exerciseType) && exercise.promptCzech && <p lang="cs" className="mt-2 text-lg">{exercise.promptCzech}</p>}
             {exercise.exerciseType === 'LISTENING_COMPREHENSION' && <button type="button" className="button-secondary mt-3" onClick={() => {
               if (!('speechSynthesis' in window)) {
                 setError('Browser speech playback is not supported. Use the written choices and the correct-answer explanation as the honest fallback.')

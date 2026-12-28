@@ -585,7 +585,8 @@ public class CurriculumService {
 
     private static String normalize(String value) {
         return java.text.Normalizer.normalize(value.trim().toLowerCase(Locale.ROOT),
-                java.text.Normalizer.Form.NFC);
+                java.text.Normalizer.Form.NFC)
+                .replaceAll("[.!?]+$", "").trim();
     }
 
     static String normalizeAnswer(String value, boolean ignoreDiacritics) {
