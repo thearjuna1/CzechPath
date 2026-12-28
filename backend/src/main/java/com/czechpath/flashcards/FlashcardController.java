@@ -28,8 +28,9 @@ public class FlashcardController {
     public List<Flashcard> due(
             @RequestParam(defaultValue = "20") int limit,
             @RequestParam(required = false) String language,
+            @RequestParam(defaultValue = "due") String view,
             Authentication authentication) {
-        return service.due(authentication, limit, language);
+        return service.cards(authentication, limit, language, view);
     }
 
     @GetMapping("/stats")

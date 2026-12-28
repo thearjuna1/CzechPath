@@ -121,6 +121,36 @@ class FlashcardIntegrationTest {
     }
 
     @Test
+    void forgottenAndDifficultCardsAppearInTheirRevisionViews() throws Exception {
+        String email = "flashcard-views-" + UUID.randomUUID() + "@example.test";
+        createdEmails.add(email);
+        Cookie session = registerVerifyAndLogin(email);
+        long vocabularyId = jdbc.queryForObject("""
+                SELECT v.id FROM vocabulary v JOIN lessons l ON l.id=v.lesson_id
+                WHERE l.slug='hello-and-polite-words' ORDER BY v.id LIMIT 1
+                """, Long.class);
+        mockMvc.perform(get("/api/flashcards/due?view=forgotten").cookie(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mockMvc.perform(post("/api/flashcards/{id}/review", vocabularyId)
+                        .cookie(session).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new FlashcardDtos.ReviewRequest(UUID.randomUUID(), 0))))
+                .andExpect(status().isOk());
+        for (String view : List.of("forgotten", "difficult", "recent")) {
+            mockMvc.perform(get("/api/flashcards/due?view=" + view).cookie(session))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[0].vocabularyId").value(vocabularyId));
+        }
+        mockMvc.perform(get("/api/flashcards/due?view=mastered").cookie(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mockMvc.perform(get("/api/flashcards/stats").cookie(session))
+                .andExpect(jsonPath("$.forgottenCards").value(1))
+                .andExpect(jsonPath("$.difficultCards").value(1));
+        mockMvc.perform(get("/api/flashcards/due?view=nonsense").cookie(session))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void reviewEndpointRequiresAuthenticationAndValidQuality() throws Exception {
         mockMvc.perform(get("/api/flashcards/due"))
                 .andExpect(status().isUnauthorized());

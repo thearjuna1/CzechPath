@@ -23,6 +23,8 @@ type FlashcardStats = {
   masteredCards: number
   reviewsToday: number
   totalReviews: number
+  difficultCards?: number
+  forgottenCards?: number
 }
 
 type ReviewResponse = {
@@ -42,6 +44,14 @@ const qualityOptions = [
   { quality: 3, en: 'Remembered', hi: 'याद आया' },
   { quality: 4, en: 'Easy', hi: 'आसान' },
   { quality: 5, en: 'Perfect', hi: 'बहुत आसान' },
+]
+
+const views = [
+  { id: 'due', en: 'Due today', hi: 'आज देय' },
+  { id: 'difficult', en: 'Difficult', hi: 'कठिन' },
+  { id: 'forgotten', en: 'Forgotten', hi: 'भूले हुए' },
+  { id: 'recent', en: 'Recent', hi: 'हाल के' },
+  { id: 'mastered', en: 'Mastered', hi: 'पक्के याद' },
 ]
 
 const copy = {
@@ -98,18 +108,19 @@ export default function FlashcardsPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [view, setView] = useState('due')
   const pendingRequestId = useRef<string | null>(null)
   const current = cards[0]
 
   const loadCards = useCallback(async () => {
     setError('')
     const [due, currentStats] = await Promise.all([
-      apiRequest<Flashcard[]>(`/api/flashcards/due?limit=50&language=${language}`),
+      apiRequest<Flashcard[]>(`/api/flashcards/due?limit=50&language=${language}${view === 'due' ? '' : `&view=${view}`}`),
       apiRequest<FlashcardStats>('/api/flashcards/stats'),
     ])
     setCards(due)
     setStats(currentStats)
-  }, [language])
+  }, [language, view])
 
   useEffect(() => {
     if (!account) {
@@ -119,7 +130,7 @@ export default function FlashcardsPage() {
     let active = true
     setLoading(true)
     Promise.all([
-      apiRequest<Flashcard[]>(`/api/flashcards/due?limit=50&language=${language}`),
+      apiRequest<Flashcard[]>(`/api/flashcards/due?limit=50&language=${language}${view === 'due' ? '' : `&view=${view}`}`),
       apiRequest<FlashcardStats>('/api/flashcards/stats'),
     ]).then(([due, currentStats]) => {
       if (!active) return
@@ -131,7 +142,7 @@ export default function FlashcardsPage() {
       if (active) setLoading(false)
     })
     return () => { active = false }
-  }, [account, language])
+  }, [account, language, view])
 
   async function submitReview(quality: number) {
     if (!current || !revealed || busy) return
@@ -181,6 +192,7 @@ export default function FlashcardsPage() {
   if (!account) return <Navigate to="/login" replace state={{ message: text.login }} />
 
   const progressCount = stats ? stats.newCards + stats.dueCards : 0
+  const canRate = current && (!current.dueAt || new Date(current.dueAt).getTime() <= Date.now())
 
   return <main className="mx-auto min-h-[70vh] max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
     <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
@@ -204,6 +216,16 @@ export default function FlashcardsPage() {
       </div>)}
     </div>}
 
+    <div role="group" aria-label={language === 'hi' ? 'दोहराव सूची' : 'Revision list'} className="mt-5 flex flex-wrap gap-2">
+      {views.map((item) => <button type="button" key={item.id} aria-pressed={view === item.id}
+        className={`rounded-full border px-4 py-2 text-sm font-bold ${view === item.id ? 'border-cobalt bg-cobalt text-white' : 'border-slate-200 bg-white text-slateink dark:border-white/10 dark:bg-white/5 dark:text-white'}`}
+        onClick={() => { setView(item.id); setCards([]); setRevealed(false); setNotice(''); pendingRequestId.current = null }}>
+        {language === 'hi' ? item.hi : item.en}
+        {item.id === 'difficult' && stats?.difficultCards ? ` · ${stats.difficultCards}` : ''}
+        {item.id === 'forgotten' && stats?.forgottenCards ? ` · ${stats.forgottenCards}` : ''}
+      </button>)}
+    </div>
+
     {error && <p role="alert" className="mt-5 rounded-2xl bg-rose-50 p-4 text-sm text-rose-700 dark:bg-rose-950/30 dark:text-rose-200">{error}</p>}
     {notice && <p role="status" className="mt-5 rounded-2xl bg-emerald/10 p-4 text-sm font-bold text-emerald-800 dark:text-emerald-200">{notice}</p>}
     {loading && <p role="status" className="mt-8">{text.loading}</p>}
@@ -211,7 +233,7 @@ export default function FlashcardsPage() {
     {!loading && !error && !current && <section className="mt-8 rounded-3xl border border-slate-100 bg-white p-8 text-center shadow-card dark:border-white/10 dark:bg-white/5">
       <p className="text-4xl" aria-hidden="true">✨</p>
       <h2 className="mt-3 text-2xl font-black">
-        {progressCount === 0 && (stats?.totalReviews ?? 0) > 0 ? text.caughtUp : text.noCards}
+        {view !== 'due' ? (language === 'hi' ? 'इस सूची में अभी कोई कार्ड नहीं है।' : 'No cards in this list yet.') : progressCount === 0 && (stats?.totalReviews ?? 0) > 0 ? text.caughtUp : text.noCards}
       </h2>
       <p className="mt-2 text-sm text-slate-500">{text.intro}</p>
       {progressCount > 0 && <button type="button" className="button-secondary mt-5" onClick={() => void loadCards()}>{text.reload}</button>}
@@ -234,7 +256,7 @@ export default function FlashcardsPage() {
           {current.czechExample && <p className="mt-3 text-sm italic text-slate-600 dark:text-slate-300" lang="cs">“{current.czechExample}”</p>}
         </div>}
       </div>
-      {!revealed ? <button type="button" className="button-primary mt-5 w-full" onClick={() => setRevealed(true)}>{text.showAnswer}</button> : <>
+      {!revealed ? <button type="button" className="button-primary mt-5 w-full" onClick={() => setRevealed(true)}>{text.showAnswer}</button> : canRate ? <>
         <p className="mt-5 text-center text-sm font-bold text-slate-600 dark:text-slate-300">{text.instructions}</p>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
           {qualityOptions.map((option) => <button
@@ -246,6 +268,9 @@ export default function FlashcardsPage() {
           >{language === 'hi' ? option.hi : option.en} · {option.quality}</button>)}
         </div>
         <button type="button" className="mt-4 w-full text-sm font-bold text-slate-500" onClick={() => setRevealed(false)}>{text.hideAnswer}</button>
+      </> : <>
+        <p className="mt-5 text-center text-sm font-bold text-slate-500">{language === 'hi' ? 'केवल अभ्यास: यह कार्ड अभी देय नहीं है।' : 'Practice only: this card is not due for rating yet.'} {current.dueAt && new Intl.DateTimeFormat(language === 'hi' ? 'hi-IN' : 'en', { dateStyle: 'medium' }).format(new Date(current.dueAt))}</p>
+        <button type="button" className="button-secondary mt-3 w-full" onClick={() => { setCards((list) => [...list.slice(1), list[0]]); setRevealed(false) }}>{language === 'hi' ? 'अगला कार्ड' : 'Next card'}</button>
       </>}
     </section>}
   </main>

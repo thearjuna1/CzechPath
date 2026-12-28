@@ -12,6 +12,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -28,7 +29,26 @@ public class FlashcardService {
         this.jdbc = jdbc;
     }
 
-    public List<Flashcard> due(Authentication authentication, int limit, String language) {
+    /** SQL condition and ordering for each revision view. Values are fixed here, never user text. */
+    private static final Map<String, String[]> VIEWS = Map.of(
+            "due", new String[]{"(fp.user_id IS NULL OR fp.due_at<=?)",
+                    "(fp.user_id IS NULL) DESC,fp.due_at,v.id"},
+            "difficult", new String[]{"fp.ease_factor<2.40 AND ? IS NOT NULL", "fp.ease_factor,v.id"},
+            "forgotten", new String[]{"""
+                    (SELECT r.quality FROM flashcard_reviews r
+                     WHERE r.user_id=fp.user_id AND r.vocabulary_id=fp.vocabulary_id
+                     ORDER BY r.id DESC LIMIT 1) < 3 AND ? IS NOT NULL""", "fp.last_reviewed_at DESC,v.id"},
+            "mastered", new String[]{"fp.repetitions>=2 AND fp.interval_days>=21 AND ? IS NOT NULL",
+                    "fp.interval_days DESC,v.id"},
+            "recent", new String[]{"fp.last_reviewed_at>=DATE_SUB(?, INTERVAL 7 DAY)",
+                    "fp.last_reviewed_at DESC,v.id"});
+
+    public List<Flashcard> cards(Authentication authentication, int limit, String language,
+                                 String view) {
+        String[] filter = VIEWS.get(view);
+        if (filter == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown revision view.");
+        }
         long userId = requireUser(authentication);
         if (limit < 1 || limit > 50) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Limit must be between 1 and 50.");
@@ -60,10 +80,10 @@ public class FlashcardService {
                     SELECT 1 FROM access_entitlements ae
                     WHERE ae.user_id=? AND ae.revoked_at IS NULL
                 ))
-                  AND (fp.user_id IS NULL OR fp.due_at<=?)
-                ORDER BY (fp.user_id IS NULL) DESC,fp.due_at,v.id
+                  AND %s
+                ORDER BY %s
                 LIMIT ?
-                """, (rs, row) -> new Flashcard(
+                """.formatted(filter[0], filter[1]), (rs, row) -> new Flashcard(
                 rs.getLong("id"), fixUtf8(rs.getString("czech_text")),
                 rs.getString("pronunciation"), fixUtf8(rs.getString("czech_example")),
                 fixUtf8(rs.getString("primary_text")), fixUtf8(rs.getString("secondary_text")),
@@ -71,6 +91,18 @@ public class FlashcardService {
                 rs.getInt("interval_days"), rs.getBigDecimal("ease_factor").doubleValue(),
                 rs.getTimestamp("due_at") == null ? null : isoUtc(rs.getTimestamp("due_at"))),
                 teachingLanguage, teachingLanguage, userId, premiumAccess, userId, now, limit);
+    }
+
+    private int countView(long userId, boolean premiumAccess, String view) {
+        return jdbc.queryForObject("""
+                SELECT COUNT(*) FROM flashcard_progress fp
+                JOIN vocabulary v ON v.id=fp.vocabulary_id
+                JOIN lessons l ON l.id=v.lesson_id AND l.published=TRUE
+                JOIN units u ON u.id=l.unit_id AND u.published=TRUE
+                JOIN courses c ON c.id=u.course_id AND c.published=TRUE
+                WHERE fp.user_id=? AND (l.is_preview=TRUE OR ?=TRUE) AND %s
+                """.formatted(VIEWS.get(view)[0]), Integer.class,
+                userId, premiumAccess, Timestamp.valueOf(utcNow()));
     }
 
     public FlashcardStats stats(Authentication authentication) {
@@ -114,11 +146,13 @@ public class FlashcardService {
                 )
                 """, rs -> {
             if (!rs.next()) {
-                return new FlashcardStats(0, 0, 0, 0, 0);
+                return new FlashcardStats(0, 0, 0, 0, 0, 0, 0);
             }
             return new FlashcardStats(rs.getInt("due_cards"), rs.getInt("new_cards"),
                     rs.getInt("mastered_cards"), rs.getInt("reviews_today"),
-                    rs.getInt("total_reviews"));
+                    rs.getInt("total_reviews"),
+                    countView(userId, premiumAccess, "difficult"),
+                    countView(userId, premiumAccess, "forgotten"));
         }, Timestamp.valueOf(utcNow()), userId, premiumAccess, userId,
                 userId, Timestamp.valueOf(todayStart), Timestamp.valueOf(tomorrowStart),
                 premiumAccess, userId, userId, premiumAccess, userId);
