@@ -399,7 +399,7 @@ describe('CzechPath public pages', () => {
 
     expect(await screen.findByRole('heading', { name: 'आपकी विद्यार्थी प्रोफ़ाइल' })).toBeInTheDocument()
     expect(screen.getByText(/learner@example\.test · सत्यापित/)).toBeInTheDocument()
-    expect(screen.getByDisplayValue('हिन्दी')).toBeInTheDocument()
+    expect(screen.getAllByDisplayValue('हिन्दी').length).toBeGreaterThanOrEqual(2)
   })
 
   it('keeps the header language on course pages', async () => {
