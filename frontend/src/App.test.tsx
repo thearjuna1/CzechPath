@@ -447,3 +447,25 @@ describe('CzechPath public pages', () => {
     expect(screen.queryByRole('button', { name: 'Complete lesson' })).not.toBeInTheDocument()
   })
 })
+
+describe('browser voice controls', () => {
+  it('plays Czech at the chosen speed and says so when recording is unsupported', async () => {
+    const spoken: { rate: number; text: string }[] = []
+    const voice = { name: 'Vlasta', lang: 'cs-CZ', voiceURI: 'v' }
+    vi.stubGlobal('speechSynthesis', { getVoices: () => [voice], speak: (u: { rate: number; text: string }) => spoken.push(u), cancel: () => {}, addEventListener: () => {}, removeEventListener: () => {} })
+    vi.stubGlobal('SpeechSynthesisUtterance', class { rate = 1; lang = ''; voice = null; constructor(public text: string) {} })
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input) === '/api/auth/me') return jsonResponse({ message: 'Authentication required.' }, 401)
+      return jsonResponse({ id: 3, slug: 's', title: 'Speak', objective: 'o', summary: 's', preview: true,
+        premiumLocked: false, estimatedMinutes: 5, sections: [], vocabulary: [],
+        exercises: [{ id: 1, exerciseType: 'SPEAKING', sortOrder: 1, promptCzech: 'Dobrý den', promptText: 'Say it', options: [] }] })
+    })
+    const user = userEvent.setup()
+    renderApp('/lessons/s')
+
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Speed' }), '0.5')
+    await user.click(screen.getByRole('button', { name: /Play \/ repeat/ }))
+    expect(spoken[0]).toMatchObject({ text: 'Dobrý den', rate: 0.5 })
+    expect(screen.getByText('This browser does not support recording.')).toBeInTheDocument()
+  })
+})

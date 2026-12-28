@@ -29,7 +29,7 @@ export function getCzechVoices(): SpeechSynthesisVoice[] {
     .filter((voice) => voice.lang.toLowerCase().startsWith('cs'))
 }
 
-export function speakCzech(text: string, voice: SpeechSynthesisVoice): void {
+export function speakCzech(text: string, voice: SpeechSynthesisVoice, rate = 1): void {
   const synthesis = window.speechSynthesis
   if (!synthesis || typeof SpeechSynthesisUtterance === 'undefined') {
     throw new Error('Speech playback is not supported by this browser.')
@@ -40,6 +40,7 @@ export function speakCzech(text: string, voice: SpeechSynthesisVoice): void {
   const utterance = new SpeechSynthesisUtterance(text)
   utterance.lang = 'cs-CZ'
   utterance.voice = voice
+  utterance.rate = rate
   synthesis.cancel()
   synthesis.speak(utterance)
 }
