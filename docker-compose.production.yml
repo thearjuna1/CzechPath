@@ -1,0 +1,59 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_URL: ${DB_URL:?Set DB_URL in deploy/.env}
+      DB_USERNAME: ${DB_USERNAME:?Set DB_USERNAME in deploy/.env}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in deploy/.env}
+      DB_TRUSTSTORE_PASSWORD: ${DB_TRUSTSTORE_PASSWORD:?Set DB_TRUSTSTORE_PASSWORD in deploy/.env}
+      MAIL_HOST: ${MAIL_HOST:?Set MAIL_HOST in deploy/.env}
+      MAIL_PORT: ${MAIL_PORT:?Set MAIL_PORT in deploy/.env}
+      MAIL_USERNAME: ${MAIL_USERNAME:?Set MAIL_USERNAME in deploy/.env}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:?Set MAIL_PASSWORD in deploy/.env}
+      MAIL_SMTP_AUTH: ${MAIL_SMTP_AUTH:?Set MAIL_SMTP_AUTH in deploy/.env}
+      MAIL_SMTP_STARTTLS: ${MAIL_SMTP_STARTTLS:?Set MAIL_SMTP_STARTTLS in deploy/.env}
+      MAIL_FROM: ${MAIL_FROM:?Set MAIL_FROM in deploy/.env}
+      APP_BASE_URL: ${APP_BASE_URL:?Set APP_BASE_URL in deploy/.env}
+      AVATAR_STORAGE_DIR: /app/data/avatars
+    volumes:
+      - czechpath-avatars:/app/data/avatars
+      - ./deploy/mysql-truststore.p12:/run/secrets/mysql-truststore.p12:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
+
+  web:
+    build:
+      context: ./frontend
+    restart: unless-stopped
+    environment:
+      CZECHPATH_HOSTNAME: ${CZECHPATH_HOSTNAME:?Set CZECHPATH_HOSTNAME in deploy/.env}
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - czechpath-caddy-data:/data
+      - czechpath-caddy-config:/config
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  czechpath-avatars:
+  czechpath-caddy-data:
+  czechpath-caddy-config:

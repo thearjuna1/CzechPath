@@ -1,0 +1,573 @@
+package com.czechpath.curriculum;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.text.Normalizer;
+import java.nio.charset.StandardCharsets;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.Authentication;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import com.czechpath.gamification.GamificationService;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
+import java.sql.PreparedStatement;
+import java.sql.Statement;
+
+@Service
+public class CurriculumService {
+    private final JdbcTemplate jdbc;
+    private final ObjectMapper objectMapper;
+    private final GamificationService gamificationService;
+
+    public CurriculumService(JdbcTemplate jdbc, ObjectMapper objectMapper,
+                             GamificationService gamificationService) {
+        this.jdbc = jdbc;
+        this.objectMapper = objectMapper;
+        this.gamificationService = gamificationService;
+    }
+
+    public List<CourseSummary> courses(String language) {
+        return jdbc.query("""
+                SELECT c.id,c.slug,c.cefr_code,c.sort_order,t.title,t.description
+                FROM courses c
+                JOIN course_translations t ON t.course_id=c.id AND t.language_code=?
+                WHERE c.published=TRUE
+                ORDER BY c.sort_order
+                """, (rs, row) -> new CourseSummary(
+                rs.getLong("id"), rs.getString("slug"), rs.getString("cefr_code"),
+                rs.getInt("sort_order"), fixUtf8(rs.getString("title")),
+                fixUtf8(rs.getString("description"))),
+                language);
+    }
+
+    public CourseDetail course(String slug, String language) {
+        CourseSummary course = jdbc.query("""
+                SELECT c.id,c.slug,c.cefr_code,c.sort_order,t.title,t.description
+                FROM courses c JOIN course_translations t
+                  ON t.course_id=c.id AND t.language_code=?
+                WHERE c.slug=? AND c.published=TRUE
+                """, (rs, row) -> new CourseSummary(
+                rs.getLong("id"), rs.getString("slug"), rs.getString("cefr_code"),
+                rs.getInt("sort_order"), fixUtf8(rs.getString("title")),
+                fixUtf8(rs.getString("description"))),
+                language, slug).stream().findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "This learning path was not found."));
+
+        List<UnitSummary> units = jdbc.query("""
+                SELECT u.id,u.slug,u.sort_order,t.title,t.description
+                FROM units u JOIN unit_translations t
+                  ON t.unit_id=u.id AND t.language_code=?
+                WHERE u.course_id=? AND u.published=TRUE
+                ORDER BY u.sort_order
+                """, (rs, row) -> new UnitSummary(
+                rs.getLong("id"), rs.getString("slug"), rs.getInt("sort_order"),
+                fixUtf8(rs.getString("title")), fixUtf8(rs.getString("description")), List.of()),
+                language, course.id());
+        List<UnitSummary> result = new ArrayList<>();
+        for (UnitSummary unit : units) {
+            List<LessonSummary> lessons = jdbc.query("""
+                    SELECT l.id,l.slug,l.sort_order,l.is_preview,l.estimated_minutes,
+                           lt.title,lt.objective
+                    FROM lessons l JOIN lesson_translations lt
+                      ON lt.lesson_id=l.id AND lt.language_code=?
+                    WHERE l.unit_id=? AND l.published=TRUE
+                    ORDER BY l.sort_order
+                    """, (rs, row) -> new LessonSummary(
+                    rs.getLong("id"), rs.getString("slug"), rs.getInt("sort_order"),
+                    fixUtf8(rs.getString("title")), fixUtf8(rs.getString("objective")),
+                    rs.getBoolean("is_preview"), rs.getInt("estimated_minutes"), "NOT_STARTED"),
+                    language, unit.id());
+            result.add(new UnitSummary(unit.id(), unit.slug(), unit.sortOrder(),
+                    unit.title(), unit.description(), lessons));
+        }
+        return new CourseDetail(course.id(), course.slug(), course.cefrCode(), course.sortOrder(),
+                course.title(), course.description(), result);
+    }
+
+    public LessonDetail lesson(String slug, String language, Authentication authentication) {
+        List<LessonDetail> list = jdbc.query("""
+                SELECT l.id,l.slug,l.is_preview,l.estimated_minutes,
+                       lt.title,lt.objective,lt.summary
+                FROM lessons l JOIN lesson_translations lt
+                  ON lt.lesson_id=l.id AND lt.language_code=?
+                WHERE l.slug=? AND l.published=TRUE
+                """, (rs, row) -> new LessonDetail(
+                rs.getLong("id"), rs.getString("slug"), fixUtf8(rs.getString("title")),
+                fixUtf8(rs.getString("objective")), fixUtf8(rs.getString("summary")),
+                rs.getBoolean("is_preview"), false, rs.getInt("estimated_minutes"),
+                List.of(), List.of(), List.of()), language, slug);
+        if (list.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "This lesson was not found.");
+        }
+        LessonDetail base = list.get(0);
+        boolean hasAccess = base.preview() || hasPremiumAccess(authentication);
+        if (!hasAccess) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "This lesson requires lifetime access.");
+        }
+        List<SectionDto> sections = jdbc.query("""
+                SELECT s.id,s.section_type,s.sort_order,st.title,st.body
+                FROM lesson_sections s JOIN lesson_section_translations st
+                  ON st.section_id=s.id AND st.language_code=?
+                WHERE s.lesson_id=? ORDER BY s.sort_order
+                """, (rs, row) -> new SectionDto(rs.getLong("id"), rs.getString("section_type"),
+                rs.getInt("sort_order"), fixUtf8(rs.getString("title")),
+                fixUtf8(rs.getString("body"))),
+                language, base.id());
+        List<VocabularyDto> vocabulary = jdbc.query("""
+                SELECT v.id,v.czech_text,v.pronunciation,v.czech_example,
+                       vt.primary_text,vt.secondary_text
+                FROM vocabulary v JOIN vocabulary_translations vt
+                  ON vt.vocabulary_id=v.id AND vt.language_code=?
+                WHERE v.lesson_id=? ORDER BY v.sort_order
+                """, (rs, row) -> new VocabularyDto(rs.getLong("id"), fixUtf8(rs.getString("czech_text")),
+                rs.getString("pronunciation"), fixUtf8(rs.getString("czech_example")),
+                fixUtf8(rs.getString("primary_text")), fixUtf8(rs.getString("secondary_text"))),
+                language, base.id());
+        List<ExerciseDto> exercises = jdbc.query("""
+                SELECT e.id,e.exercise_type,e.sort_order,e.prompt_czech,e.answer_czech,e.options_json,
+                       et.prompt_text,et.feedback_text
+                FROM lesson_exercises e JOIN lesson_exercise_translations et
+                  ON et.exercise_id=e.id AND et.language_code=?
+                WHERE e.lesson_id=? ORDER BY e.sort_order
+                """, (rs, row) -> new ExerciseDto(rs.getLong("id"), rs.getString("exercise_type"),
+                rs.getInt("sort_order"), fixUtf8(rs.getString("prompt_czech")),
+                fixUtf8(rs.getString("prompt_text")), fixUtf8(rs.getString("feedback_text")),
+                parseOptions(rs.getString("options_json"))), language, base.id());
+        return new LessonDetail(base.id(), base.slug(), base.title(), base.objective(),
+                base.summary(), base.preview(), !hasAccess, base.estimatedMinutes(),
+                sections, vocabulary, exercises);
+    }
+
+    @Transactional
+    public ProgressResponse complete(String slug, Authentication authentication,
+                                      List<CurriculumController.ExerciseAnswer> answers) {
+        requireAuthenticated(authentication);
+        Long userId = userId(authentication.getName());
+        Long lessonId = jdbc.queryForObject(
+                "SELECT id FROM lessons WHERE slug=? AND published=TRUE", Long.class, slug);
+        if (lessonId == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "This lesson was not found.");
+        }
+        Boolean preview = jdbc.queryForObject(
+                "SELECT is_preview FROM lessons WHERE id=?", Boolean.class, lessonId);
+        if (!preview && !hasPremiumAccess(authentication)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "This lesson requires lifetime access.");
+        }
+        List<Long> exerciseIds = jdbc.queryForList(
+                "SELECT id FROM lesson_exercises WHERE lesson_id=? ORDER BY sort_order",
+                Long.class, lessonId);
+        for (Long exerciseId : exerciseIds) {
+            Integer correctCount = jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM exercise_attempts
+                    WHERE user_id=? AND exercise_id=? AND is_correct=TRUE
+                    """, Integer.class, userId, exerciseId);
+            if (correctCount == null || correctCount == 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Complete every exercise with a correct answer before finishing the lesson.");
+            }
+        }
+        LocalDateTime now = LocalDateTime.now();
+        Integer existingXp = jdbc.query("""
+                SELECT xp_earned FROM lesson_progress WHERE user_id=? AND lesson_id=?
+                """, rs -> rs.next() ? rs.getInt("xp_earned") : null, userId, lessonId);
+        boolean alreadyCompleted = existingXp != null && existingXp > 0;
+        if (alreadyCompleted) {
+            return jdbc.query("""
+                    SELECT l.slug,p.status,p.attempts,p.xp_earned
+                    FROM lesson_progress p JOIN lessons l ON l.id=p.lesson_id
+                    WHERE p.user_id=? AND p.lesson_id=?
+                    """, rs -> rs.next() ? new ProgressResponse(lessonId, rs.getString("slug"),
+                            rs.getString("status"), rs.getInt("attempts"),
+                            rs.getInt("xp_earned"), true) : null, userId, lessonId);
+        }
+        jdbc.update("""
+                INSERT INTO lesson_progress
+                  (user_id,lesson_id,status,completed_at,last_activity_at,attempts,xp_earned)
+                VALUES (?,?, 'COMPLETED',?,?,1,50)
+                ON DUPLICATE KEY UPDATE status='COMPLETED',completed_at=VALUES(completed_at),
+                  last_activity_at=VALUES(last_activity_at),attempts=attempts+1,xp_earned=50
+                """, userId, lessonId, Timestamp.valueOf(now), Timestamp.valueOf(now));
+        gamificationService.awardLessonComplete(userId, lessonId);
+        return new ProgressResponse(lessonId, slug, "COMPLETED", 1, 50, false);
+    }
+
+    @Transactional
+    public ExerciseSubmissionResponse submitExercise(long exerciseId, String submittedAnswer,
+                                                      Authentication authentication) {
+        requireAuthenticated(authentication);
+        Long userId = userId(authentication.getName());
+        Map<String, Object> exercise = jdbc.queryForMap("""
+                SELECT e.id,e.exercise_type,e.prompt_czech,e.answer_czech,e.options_json,
+                       e.expected_answers_json,e.config_json,e.ignore_diacritics,e.pass_threshold,
+                       l.is_preview
+                FROM lesson_exercises e
+                JOIN lessons l ON l.id=e.lesson_id
+                WHERE e.id=? AND l.published=TRUE
+                """, exerciseId);
+        if (!((Boolean) exercise.get("is_preview")) && !hasPremiumAccess(authentication)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "This exercise requires lifetime access.");
+        }
+        String type = fixUtf8((String) exercise.get("exercise_type"));
+        String expected = fixUtf8((String) exercise.get("answer_czech"));
+        String optionsJson = fixUtf8((String) exercise.get("options_json"));
+        String expectedJson = fixUtf8((String) exercise.get("expected_answers_json"));
+        String configJson = fixUtf8((String) exercise.get("config_json"));
+        boolean ignoreDiacritics = ((Boolean) exercise.get("ignore_diacritics"));
+        int passThreshold = ((Number) exercise.get("pass_threshold")).intValue();
+
+        String language = jdbc.query("""
+                SELECT teaching_language FROM user_preferences WHERE user_id=?
+                """, rs -> rs.next() ? rs.getString("teaching_language") : "en", userId);
+        String feedback = jdbc.query("""
+                SELECT feedback_text FROM lesson_exercise_translations
+                WHERE exercise_id=? AND language_code=?
+                """, rs -> rs.next() ? rs.getString("feedback_text") : null,
+                exerciseId, language);
+        if (feedback == null) {
+            feedback = jdbc.query("""
+                    SELECT feedback_text FROM lesson_exercise_translations
+                    WHERE exercise_id=? AND language_code='en'
+                    """, rs -> rs.next() ? rs.getString("feedback_text") : null, exerciseId);
+        }
+        feedback = fixUtf8(feedback);
+
+        ValidationResult result = validateExercise(type, submittedAnswer, expected,
+                optionsJson, expectedJson, configJson, ignoreDiacritics, passThreshold);
+        int mistakeCount = result.correct() ? 0 : 1;
+        if (type.equals("WORD_MATCHING") && result.details() != null) {
+            mistakeCount = ((Number) result.details().getOrDefault("mistakes", 1)).intValue();
+        }
+        final int finalMistakeCount = mistakeCount;
+        final ValidationResult finalResult = result;
+
+        KeyHolder keyHolder = new GeneratedKeyHolder();
+        Timestamp now = Timestamp.valueOf(LocalDateTime.now());
+        jdbc.update(connection -> {
+            PreparedStatement ps = connection.prepareStatement("""
+                    INSERT INTO exercise_attempts
+                      (user_id,exercise_id,submitted_answer,is_correct,score_percent,
+                       mistake_count,attempted_at)
+                    VALUES (?,?,?,?,?,?,?)
+                    """, Statement.RETURN_GENERATED_KEYS);
+            ps.setLong(1, userId);
+            ps.setLong(2, exerciseId);
+            ps.setString(3, submittedAnswer);
+            ps.setBoolean(4, finalResult.correct());
+            ps.setInt(5, finalResult.score());
+            ps.setInt(6, finalMistakeCount);
+            ps.setTimestamp(7, now);
+            return ps;
+        }, keyHolder);
+        Number attemptId = keyHolder.getKey();
+
+        jdbc.update("""
+                INSERT INTO exercise_answer_attempts
+                  (attempt_id,exercise_id,answer_index,submitted_answer,correct_answer,
+                   is_correct,score_percent)
+                VALUES (?,?,?,?,?,?,?)
+                """, attemptId == null ? 0 : attemptId.longValue(), exerciseId, 0,
+                submittedAnswer, correctAnswerForDisplay(type, expected),
+                result.correct(), result.score());
+
+        if (!result.correct()) {
+            jdbc.update("""
+                    INSERT INTO exercise_mistakes
+                      (attempt_id,submitted_value,expected_value,mistake_type,explanation)
+                    VALUES (?,?,?,?,?)
+                    """, attemptId == null ? 0 : attemptId.longValue(),
+                    submittedAnswer, correctAnswerForDisplay(type, expected),
+                    type, feedback);
+        }
+        if (result.correct()) {
+            gamificationService.awardExerciseCorrect(userId, exerciseId);
+        }
+        return new ExerciseSubmissionResponse(
+                attemptId == null ? 0 : attemptId.longValue(), exerciseId,
+                result.correct(), result.score(), mistakeCount,
+                result.correct() ? feedback : (feedback == null
+                        ? "Try again. Check the explanation and diacritics." : feedback),
+                correctAnswerForDisplay(type, expected));
+    }
+
+    private ValidationResult validateExercise(String type, String submitted, String expected,
+                                               String optionsJson, String expectedJson,
+                                               String configJson, boolean ignoreDiacritics,
+                                               int passThreshold) {
+        if (submitted == null) {
+            return new ValidationResult(false, 0, null);
+        }
+        try {
+            switch (type) {
+                case "WORD_MATCHING" -> {
+                    Map<String, Object> expectedMap = new HashMap<>();
+                    if (configJson != null) {
+                        Map<String, Object> config = objectMapper.readValue(
+                                configJson, new TypeReference<Map<String, Object>>() {});
+                        Object pairs = config.get("pairs");
+                        if (pairs instanceof Map<?, ?> pairMap) {
+                            Map<String, Object> targetMap = expectedMap;
+                            pairMap.forEach((key, value) -> targetMap.put(
+                                    String.valueOf(key), value));
+                        }
+                    }
+                    if (expectedMap.isEmpty() && optionsJson != null) {
+                        try {
+                            expectedMap = objectMapper.readValue(
+                                    optionsJson, new TypeReference<Map<String, Object>>() {});
+                        } catch (Exception ignored) {
+                            // Fall through to no-pairs validation.
+                        }
+                    }
+                    Map<String, Object> submittedMap;
+                    try {
+                        submittedMap = objectMapper.readValue(
+                                submitted, new TypeReference<Map<String, Object>>() {});
+                    } catch (Exception exception) {
+                        submittedMap = Map.of();
+                    }
+                    int mistakes = 0;
+                    for (Map.Entry<String, Object> entry : expectedMap.entrySet()) {
+                        Object actual = submittedMap.get(entry.getKey());
+                        if (actual == null || !normalize(String.valueOf(actual))
+                                .equals(normalize(String.valueOf(entry.getValue())))) {
+                            mistakes++;
+                        }
+                    }
+                    int score = expectedMap.isEmpty() ? 0
+                            : (int) Math.round(100.0 * (expectedMap.size() - mistakes)
+                            / expectedMap.size());
+                    Map<String, Object> details = new HashMap<>();
+                    details.put("mistakes", mistakes);
+                    return new ValidationResult(mistakes == 0, score, details);
+                }
+                case "SENTENCE_ORDERING", "SENTENCE_CONSTRUCTION" -> {
+                    List<String> submittedParts;
+                    try {
+                        submittedParts = objectMapper.readValue(
+                                submitted, new TypeReference<List<String>>() {});
+                    } catch (Exception exception) {
+                        submittedParts = List.of(submitted.trim());
+                    }
+                    String submittedText = String.join(" ", submittedParts);
+                    if (normalize(submittedText).equals(normalize(expected))) {
+                        return new ValidationResult(true, 100, null);
+                    }
+                    int matches = 0;
+                    String[] expectedParts = expected.split("\\s+");
+                    for (int i = 0; i < Math.min(expectedParts.length, submittedParts.size()); i++) {
+                        if (normalize(expectedParts[i]).equals(normalize(submittedParts.get(i)))) {
+                            matches++;
+                        }
+                    }
+                    int score = expectedParts.length == 0 ? 0
+                            : (int) Math.round(100.0 * matches / expectedParts.length);
+                    return new ValidationResult(false, score, null);
+                }
+                default -> {
+                    List<String> accepted = new ArrayList<>();
+                    if (expectedJson != null) {
+                        try {
+                            accepted = objectMapper.readValue(
+                                    expectedJson, new TypeReference<List<String>>() {});
+                        } catch (Exception ignored) {
+                            accepted = List.of();
+                        }
+                    }
+                    if (accepted.isEmpty() && expected != null) {
+                        accepted.add(expected);
+                    }
+                    boolean correct = accepted.stream().anyMatch(answer ->
+                            normalizeAnswer(submitted, ignoreDiacritics)
+                                    .equals(normalizeAnswer(answer, ignoreDiacritics)));
+                    if (!correct && ("WRITING".equals(type))) {
+                        String trimmed = submitted.trim();
+                        boolean reasonableLength = trimmed.length() >= 6
+                                && accepted.stream().anyMatch(answer ->
+                                normalizeAnswer(trimmed, ignoreDiacritics)
+                                        .contains(normalizeAnswer(answer, ignoreDiacritics)));
+                        if (reasonableLength) {
+                            correct = true;
+                        }
+                    }
+                    int score = correct ? 100 : 0;
+                    if (passThreshold > 0 && score < passThreshold) {
+                        correct = false;
+                    }
+                    return new ValidationResult(correct, score, null);
+                }
+            }
+        } catch (Exception exception) {
+            return new ValidationResult(false, 0, null);
+        }
+    }
+
+    private static String correctAnswerForDisplay(String type, String expected) {
+        if (type == null) {
+            return expected;
+        }
+        return expected == null ? "" : expected;
+    }
+
+    public DashboardResponse dashboard(Authentication authentication) {
+        requireAuthenticated(authentication);
+        Long userId = userId(authentication.getName());
+        Integer completed = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM lesson_progress WHERE user_id=? AND status='COMPLETED'",
+                Integer.class, userId);
+        Integer inProgress = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM lesson_progress WHERE user_id=? AND status='IN_PROGRESS'",
+                Integer.class, userId);
+        Integer xp = jdbc.queryForObject(
+                "SELECT COALESCE(SUM(xp_earned),0) FROM lesson_progress WHERE user_id=?",
+                Integer.class, userId);
+        CourseSummary current = courses("en").stream().findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
+                        "No published curriculum is available."));
+        List<LessonSummary> continueLessons = jdbc.query("""
+                SELECT l.id,l.slug,l.sort_order,l.is_preview,l.estimated_minutes,
+                       lt.title,lt.objective,p.status
+                FROM lessons l
+                JOIN lesson_translations lt ON lt.lesson_id=l.id AND lt.language_code='en'
+                LEFT JOIN lesson_progress p ON p.lesson_id=l.id AND p.user_id=?
+                WHERE l.published=TRUE
+                  AND (p.status IS NULL OR p.status='IN_PROGRESS')
+                  AND (l.is_preview=TRUE OR EXISTS (
+                      SELECT 1 FROM access_entitlements ae
+                      WHERE ae.user_id=? AND ae.revoked_at IS NULL
+                  ))
+                ORDER BY l.sort_order,l.id
+                LIMIT 3
+                """, (rs, row) -> new LessonSummary(rs.getLong("id"), rs.getString("slug"),
+                rs.getInt("sort_order"), rs.getString("title"), rs.getString("objective"),
+                rs.getBoolean("is_preview"), rs.getInt("estimated_minutes"),
+                rs.getString("status") == null ? "NOT_STARTED" : rs.getString("status")),
+                userId, userId);
+        return new DashboardResponse(completed == null ? 0 : completed,
+                inProgress == null ? 0 : inProgress, xp == null ? 0 : xp, current, continueLessons);
+    }
+
+    private boolean hasPremiumAccess(Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated()) {
+            return false;
+        }
+        boolean admin = authentication.getAuthorities().stream()
+                .anyMatch(authority -> authority.getAuthority().equals("ROLE_ADMIN"));
+        if (admin) {
+            return true;
+        }
+        Long userId = jdbc.query("""
+                SELECT id FROM users WHERE email=?
+                """, rs -> rs.next() ? rs.getLong("id") : null,
+                authentication.getName().toLowerCase(Locale.ROOT));
+        if (userId == null) {
+            return false;
+        }
+        Integer count = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM access_entitlements
+                WHERE user_id=? AND revoked_at IS NULL
+                """, Integer.class, userId);
+        return count != null && count > 0;
+    }
+
+    private Long userId(String email) {
+        Long id = jdbc.query("""
+                SELECT id FROM users WHERE email=?
+                """, rs -> rs.next() ? rs.getLong("id") : null,
+                email.toLowerCase(Locale.ROOT));
+        if (id == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,
+                    "Authentication required.");
+        }
+        return id;
+    }
+
+    private static void requireAuthenticated(Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated()
+                || "anonymousUser".equals(authentication.getName())) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,
+                    "Authentication required.");
+        }
+    }
+
+    private static String fixUtf8(String value) {
+        if (value == null || (!value.contains("Ã") && !value.contains("Ä")
+                && !value.contains("Â") && !value.contains("â"))) {
+            return value;
+        }
+        try {
+            String repaired = new String(value.getBytes(StandardCharsets.ISO_8859_1),
+                    StandardCharsets.UTF_8);
+            return repaired.indexOf('\uFFFD') >= 0 ? value : repaired;
+        } catch (Exception exception) {
+            return value;
+        }
+    }
+
+    private static String normalize(String value) {
+        return java.text.Normalizer.normalize(value.trim().toLowerCase(Locale.ROOT),
+                java.text.Normalizer.Form.NFC);
+    }
+
+    static String normalizeAnswer(String value, boolean ignoreDiacritics) {
+        String normalized = normalize(value);
+        if (!ignoreDiacritics) {
+            return normalized;
+        }
+        return java.text.Normalizer.normalize(normalized, java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{InCombiningDiacriticalMarks}+", "");
+    }
+
+    public List<ExerciseAttemptHistory> exerciseHistory(Authentication authentication) {
+        requireAuthenticated(authentication);
+        Long userId = userId(authentication.getName());
+        return jdbc.query("""
+                SELECT ea.id attempt_id,ea.exercise_id,e.exercise_type,ea.is_correct,
+                       ea.score_percent,ea.mistake_count,
+                       DATE_FORMAT(ea.attempted_at,'%Y-%m-%dT%H:%i:%s') attempted_at
+                FROM exercise_attempts ea
+                JOIN lesson_exercises e ON e.id=ea.exercise_id
+                WHERE ea.user_id=?
+                ORDER BY ea.attempted_at DESC
+                LIMIT 100
+                """, (rs, row) -> new ExerciseAttemptHistory(
+                rs.getLong("attempt_id"), rs.getLong("exercise_id"),
+                rs.getString("exercise_type"), rs.getBoolean("is_correct"),
+                rs.getInt("score_percent"), rs.getInt("mistake_count"),
+                rs.getString("attempted_at")), userId);
+    }
+
+    private List<String> parseOptions(String json) {
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
+        try {
+            try {
+                return objectMapper.readValue(json, new TypeReference<List<String>>() {});
+            } catch (Exception ignored) {
+                Map<String, Object> map = objectMapper.readValue(
+                        json, new TypeReference<Map<String, Object>>() {});
+                List<String> flattened = new ArrayList<>();
+                for (Map.Entry<String, Object> entry : map.entrySet()) {
+                    flattened.add(entry.getKey() + "|" + entry.getValue());
+                }
+                return flattened;
+            }
+        } catch (Exception exception) {
+            return List.of();
+        }
+    }
+}

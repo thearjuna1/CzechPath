@@ -1,0 +1,109 @@
+# CzechPath
+
+**Your journey to Czech fluency.** CzechPath is a mobile-first Czech-learning platform planned for English- and Hindi-speaking learners, from pre-beginner (A0) through B2.
+
+> CzechPath is a learning platform and does not issue an official government CEFR certificate.
+
+## Phase 1 foundation
+
+Phase 1 provides a React/TypeScript public landing page and pricing page, theme and teaching-language previews, a Spring Boot public API, and a small Flyway foundation migration for roles, CEFR levels, and pricing. Tables are added by later phase migrations when needed. Pricing is a one-time lifetime price of ₹499 INR in India and 200 CZK everywhere else. Checkout is intentionally not enabled; seeded prices do not grant access or prove a payment.
+
+## Phase 2 account access
+
+Phase 2 adds registration, email verification, login/logout, password recovery, learner profiles and locally stored PNG/JPEG avatars, teaching-language and learning preferences, and role-based API access. New users receive `ROLE_STUDENT`; public registration cannot grant admin access. Passwords are BCrypt-hashed, sessions are stored in MySQL, and state-changing requests require the CSRF token provided by `/api/auth/csrf`. Verification and password-reset email is sent to local Mailpit at `http://localhost:8025`; no paid email service is used.
+
+Set `APP_BASE_URL` to the frontend origin used in verification/reset links. In local development, the session cookie is HttpOnly and `SESSION_COOKIE_SECURE=false`; set it to `true` behind HTTPS in production. Phase 2's in-process Bucket4j limits are per application instance and are not a substitute for a shared production rate-limit store.
+
+## Phase 3 curriculum
+
+Phase 3 provides database-backed A0-B2 course catalogue and learning paths, units, real starter Czech lessons, English/Hindi translations, vocabulary, lesson sections, small lesson exercises, free-preview lessons, premium access checks and persisted lesson completion/XP progress.
+
+The live preview lesson is explicitly free. Other starter lessons are premium because no lifetime entitlement or payment integration is active in this phase. Test entitlement data must only come from an explicit server-side source after payment verification in later phases; the frontend never grants access.
+
+## Phase 4 exercise engine
+
+The exercise engine serves 13 real database-backed exercise types. Submissions are validated by the backend, never by frontend XP or score values. Attempts, individual answers, mistakes and scores persist in MySQL. The lesson player has question progress, previous/next navigation, retry controls, instant feedback and an exercise-set score summary.
+
+Translation alternatives, Czech diacritics, word matching, sentence ordering, listening fallback, writing validation and speech text matching are supported at the database and API level. Listening use browser speech synthesis only when a Czech voice exists. Speaking use browser recognition or typed text only and does not claim acoustic or phoneme scoring.
+
+## Phase 4 exercises
+
+Phase 4 adds database-backed attempt tracking and the 13 interactive exercise types: multiple choice, translation, fill in the blanks, word matching, sentence ordering, listening comprehension, correct spelling, vocabulary recall, grammar correction, sentence construction, reading comprehension, writing and speaking.
+
+Exercise submissions are validated on the backend and stored in MySQL together with scores, mistakes and timestamps. Czech text comparison uses Unicode normalization and preserves Czech diacritics for spelling. Listening uses browser speech synthesis when available. Speaking uses browser Web Speech recognition only for text comparison; it does not claim acoustic or phoneme-level scoring.
+
+## Phase 5 gamification
+
+Phase 5 adds server-calculated XP, levels, timezone-aware streaks, weekly XP goals, achievements, notifications, CEFR progress, accuracy statistics and a privacy-safe weekly leaderboard. XP is awarded only through idempotent backend transactions. Daily streak and activity records prevent duplicate rewards.
+
+All gamification endpoints require authentication. Leaderboard participation is optional and email addresses are never returned. The dashboard reads MySQL-backed values only.
+
+## Requirements
+
+- Java 21
+- Maven 3.9+
+- Node.js 26+ and npm (required by the current jsdom test environment)
+- Docker Desktop with Docker Compose
+
+## Local setup
+
+1. Copy `.env.example` to `.env` and replace both database password placeholders with different, unique local values. `.env` is ignored by Git.
+2. Start MySQL 8.4 and Mailpit:
+
+   ```powershell
+   docker compose up -d mysql mailpit
+   ```
+
+3. Start the backend (Flyway applies the schema on startup):
+
+   ```powershell
+   cd backend
+   mvn spring-boot:run
+   ```
+
+4. In a second terminal, install and start the frontend:
+
+   ```powershell
+   cd frontend
+   npm install
+   npm run dev
+   ```
+
+5. Run the automated checks:
+
+   ```powershell
+   cd frontend
+   npm test
+   npm run build
+   ```
+
+   ```powershell
+   cd backend
+   mvn test
+   ```
+
+The CzechPath MySQL container is published only on `127.0.0.1:3307`; it does not bind to port 3306 used by a separately installed MySQL server. The UI is served at `http://localhost:5173`. The API health endpoint is `http://localhost:8080/api/public/health`; regional prices are available at `http://localhost:8080/api/public/pricing`. Mailpit's local inbox is at `http://localhost:8025`.
+
+## Production deployment preparation
+
+Production deployment files are provided for a single-origin HTTPS deployment: Caddy serves the Vite build and proxies `/api` to the Spring Boot container. The production profile requires explicit database and SMTP settings, enables Flyway while keeping Hibernate validation-only, and forces Secure, HttpOnly, SameSite=Lax session cookies. It does not include or expose the local MySQL or Mailpit services.
+
+The proposed $0-within-quota target is Oracle Cloud Always Free compute plus Oracle MySQL HeatWave Always Free. Before provisioning, review the Always Free limits and account requirements; eligible compute may be reclaimed after seven days of low utilization, and there is no production uptime guarantee. Claim a free DNS hostname, configure the SMTP sender, and copy `deploy/.env.example` to `deploy/.env` on the host. Keep that file private and set restrictive permissions. Provision only resources explicitly marked Always Free, do not upgrade the account, and do not import local database data without a separate backup and migration plan.
+
+For MySQL TLS, download the CA certificate from the Oracle DB system details, verify it using Oracle's published information, and import it into `deploy/mysql-truststore.p12` (PKCS12) with Java `keytool` (for example: `keytool -importcert -alias oci-mysql-ca -file deploy/mysql-ca.pem -keystore deploy/mysql-truststore.p12 -storetype PKCS12`). Set the same truststore password in the private `deploy/.env`. The production JDBC URL requires `sslMode=VERIFY_IDENTITY`; the Spring profile supplies the truststore and password. Keep the CA/truststore files out of Git. Oracle documents DB systems as private endpoints that should be reached from a compute instance in the VCN, not exposed to the public internet.
+
+No cloud resources have been created. To start containers after account, hostname, database TLS, and SMTP settings are authorized and prepared, use:
+
+```sh
+docker compose --env-file deploy/.env -f docker-compose.production.yml up -d --build
+```
+
+The MySQL endpoint must remain private to the application network and use certificate-verified TLS. Configure cloud network rules to allow only inbound web traffic on ports 80 and 443; do not expose the database port or local Mailpit. The avatar volume and Caddy certificate state are Docker volumes; include them in server backups.
+
+## GitHub preparation
+
+The workspace has no Git repository or remote. A secret-free GitHub Actions CI workflow is provided under `.github/workflows`; it runs backend integration tests against a temporary MySQL service and frontend tests/builds. A public deployment workflow is intentionally not present until a private repository, authorized OCI host, and reviewed deployment credentials exist.
+
+## Phase boundaries and external services
+
+Lessons, exercises, speech/AI, and payment checkout belong to later phase migrations when needed. Phase 2 makes no paid external API calls. Azure Speech, OpenAI, Cloudflare R2, Resend, Razorpay, and Dodo are optional later integrations that may incur usage, storage, email, or transaction fees; do not configure or enable them without approval. Their credentials are blank in `.env.example`. No payment or AI response is simulated.

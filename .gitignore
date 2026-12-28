@@ -1,0 +1,53 @@
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+!/deploy/.env.example
+deploy/.env
+**/.npmrc
+**/.netrc
+**/.pypirc
+**/credentials.*
+**/secrets.*
+**/.secrets/
+**/.ssh/
+
+# Certificates and private key material
+**/*.pem
+**/*.crt
+**/*.cer
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.jks
+**/*.keystore
+**/id_rsa*
+**/id_ed25519*
+
+# Generated modernization session artifacts (keep .github/workflows tracked)
+/.github/modernize/.runtime/
+/.github/modernize/java-upgrade/hooks/
+/.github/modernize/java-upgrade/20*/
+/.github/modernize/java-upgrade/.gitignore
+
+# Local machine configuration and orphan root lockfile; frontend lockfile remains tracked
+/.vscode/settings.json
+/package-lock.json
+
+# Dependencies, build outputs, and temporary files
+**/node_modules/
+**/target/
+**/dist/
+frontend/build/
+backend/build/
+**/.cache/
+frontend/.vite/
+frontend/.vitest-cache/
+**/*.tsbuildinfo
+*.tmp
+*.temp
+*.swp
+.DS_Store
+Thumbs.db
+frontend/dist/
+backend/data/avatars/

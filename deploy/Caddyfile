@@ -1,0 +1,17 @@
+{$CZECHPATH_HOSTNAME} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options DENY
+	}
+
+	@backend path /api/* /actuator/health
+	reverse_proxy @backend backend:8080
+
+	root * /srv
+	try_files {path} /index.html
+	file_server
+}
