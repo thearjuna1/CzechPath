@@ -69,11 +69,11 @@ class TutorIntegrationTest {
         Cookie session = registerVerifyAndLogin(email);
         when(tutorClient.reply(anyList())).thenReturn("CZ: Dobrý den.");
 
-        mockMvc.perform(post("/api/tutor/chat").cookie(session).with(csrf())
+        mockMvc.perform(post("/api/tutor/chat").cookie(session).with(csrf()).with(ownAddress())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"message\":\"Ahoj\",\"scenario\":\"interview\",\"level\":\"A0\"}"))
                 .andExpect(status().isBadRequest());
-        mockMvc.perform(post("/api/tutor/chat").cookie(session).with(csrf())
+        mockMvc.perform(post("/api/tutor/chat").cookie(session).with(csrf()).with(ownAddress())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"message\":\"Ahoj\",\"scenario\":\"cafe\",\"level\":\"A1\"}"))
                 .andExpect(status().isOk())
@@ -81,7 +81,7 @@ class TutorIntegrationTest {
                 .andExpect(jsonPath("$.conversation.level").value("A1"));
         long userId = users.findByEmailIgnoreCase(email).orElseThrow().getId();
         jdbc.update("UPDATE tutor_usage SET message_count=30 WHERE user_id=?", userId);
-        mockMvc.perform(post("/api/tutor/chat").cookie(session).with(csrf())
+        mockMvc.perform(post("/api/tutor/chat").cookie(session).with(csrf()).with(ownAddress())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"message\":\"Ahoj\"}"))
                 .andExpect(status().isTooManyRequests());
         mockMvc.perform(get("/api/tutor/usage").cookie(session))
@@ -201,5 +201,13 @@ class TutorIntegrationTest {
         }
         return new Cookie("CZECHPATH_SESSION",
                 setCookie.substring("CZECHPATH_SESSION=".length(), setCookie.indexOf(';')));
+    }
+
+    /** Keeps this test's chat calls out of the per-address rate limit shared by the other tests. */
+    private static org.springframework.test.web.servlet.request.RequestPostProcessor ownAddress() {
+        return request -> {
+            request.setRemoteAddr("10.20.30.40");
+            return request;
+        };
     }
 }

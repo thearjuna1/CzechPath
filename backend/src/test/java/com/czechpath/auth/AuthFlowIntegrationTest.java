@@ -388,7 +388,8 @@ class AuthFlowIntegrationTest {
                 .andExpect(status().isUnauthorized());
 
         Long spellingId = (Long) jdbcTemplate.queryForObject(
-                "SELECT id FROM lesson_exercises WHERE exercise_type='CORRECT_SPELLING'",
+                "SELECT e.id FROM lesson_exercises e JOIN lessons l ON l.id=e.lesson_id "
+                        + "WHERE l.slug='hello-and-polite-words' AND e.exercise_type='CORRECT_SPELLING'",
                 Long.class);
         mockMvc.perform(post("/api/curriculum/exercises/" + spellingId + "/submit")
                         .cookie(session)
