@@ -26,8 +26,8 @@ type Lesson = {
 const newTypes = ['MULTIPLE_CHOICE', 'TRANSLATION', 'FILL_IN_THE_BLANKS', 'WRITING', 'SPEAKING',
   'CORRECT_SPELLING', 'GRAMMAR_CORRECTION', 'SENTENCE_ORDERING', 'SENTENCE_CONSTRUCTION', 'LISTENING_COMPREHENSION',
   'VOCABULARY_RECALL', 'READING_COMPREHENSION', 'WORD_MATCHING']
-const field = 'mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-900'
-const panel = 'mt-5 rounded-2xl border border-slate-200 p-4 dark:border-white/10'
+const field = 'mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-900 dark:border-indigo-300/20 dark:bg-slate-900 dark:text-white'
+const panel = 'panel mt-5 p-4 first:mt-0'
 
 /** One value per line in list fields. */
 const lines = (value: string) => value.split('\n').map((line) => line.trim()).filter(Boolean)
@@ -171,12 +171,14 @@ export default function AdminPage() {
       {[['users', tx('Users', 'उपयोगकर्ता')], ['premium', tx('With lifetime access', 'आजीवन पहुँच वाले')],
         ['publishedLessons', tx('Published lessons', 'प्रकाशित पाठ')], ['exerciseAttempts', tx('Exercise attempts', 'अभ्यास प्रयास')],
         ['lessonsCompleted', tx('Lessons completed', 'पूरे किए गए पाठ')]].map(([key, label]) =>
-        <div key={key} className="rounded-2xl border border-slate-200 p-4 dark:border-white/10"><dt className="text-xs">{label}</dt><dd className="text-2xl font-black">{overview.stats[key] ?? 0}</dd></div>)}
+        <div key={key} className="panel p-4"><dt className="text-xs text-slate-500">{label}</dt><dd className="text-2xl font-black">{overview.stats[key] ?? 0}</dd></div>)}
     </dl>
-    <div className="mt-6 flex flex-wrap gap-2">
+    <div className="mt-6 lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:items-start lg:gap-6">
+    <div role="group" aria-label={tx('Admin sections', 'एडमिन अनुभाग')} className="flex flex-wrap gap-2 lg:sticky lg:top-24 lg:flex-col">
       {([['lessons', tx('Lessons', 'पाठ')], ['courses', tx('Courses', 'कोर्स')], ['statistics', tx('Statistics', 'आँकड़े')], ['pricing', tx('Pricing', 'मूल्य')], ['users', tx('Users', 'उपयोगकर्ता')], ['payments', tx('Payments', 'भुगतान')], ['audit', tx('Activity log', 'गतिविधि')]] as const).map(([key, label]) =>
-        <button key={key} aria-pressed={tab === key} className={`${tab === key ? 'button-primary' : 'button-secondary'} !px-4 !py-2`} onClick={() => setTab(key)}>{label}</button>)}
+        <button key={key} aria-pressed={tab === key} className={`rounded-lg px-4 py-2 text-left text-sm font-bold transition ${tab === key ? 'bg-cobalt text-white shadow-glow' : 'border border-slate-200 hover:border-cobalt/50 dark:border-indigo-300/15'}`} onClick={() => setTab(key)}>{label}</button>)}
     </div>
+    <div className="mt-4 min-w-0 lg:mt-0">
     {error && <p role="alert" className="mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
     {message && <p role="status" className="mt-4 text-sm font-bold text-emerald">{message}</p>}
 
@@ -280,6 +282,8 @@ export default function AdminPage() {
     {tab === 'audit' && <ul className={panel}>
       {overview.audit.map((entry, index) => <li key={index} className="break-words py-1 text-sm">{String(entry.at).replace('T', ' ').slice(0, 19)} · {entry.admin} · {entry.action} · {entry.target}</li>)}
     </ul>}
+    </div>
+    </div>
   </main>
 }
 

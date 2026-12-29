@@ -189,8 +189,7 @@ export default function TutorPage() {
   if (!account) return <main className="mx-auto max-w-5xl px-5 py-12"><p>{text.signIn}</p><Navigate to="/login" replace /></main>
 
   return <main className="mx-auto min-h-[70vh] max-w-6xl px-5 py-10 sm:px-8 sm:py-14">
-    <p className="text-sm font-extrabold uppercase tracking-[.18em] text-cobalt">{text.tutor}</p>
-    <h1 className="mt-2 text-4xl font-black">{text.title}</h1>
+    <h1 className="mt-2 text-4xl font-bold">{text.title}</h1>
     <p className="mt-3 max-w-3xl text-slate-600 dark:text-slate-300">{text.intro}</p>
     <p className="mt-4 rounded-2xl bg-amber/20 p-4 text-sm leading-6">{text.notice}</p>
 
@@ -218,11 +217,11 @@ export default function TutorPage() {
     </div>
 
     <div className="mt-7 grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
-      <aside className="rounded-3xl border border-slate-200 bg-white p-4 dark:border-white/10 dark:bg-white/5">
+      <aside className="panel p-4">
         <button className="button-primary w-full" onClick={() => { setConversationId(null); setMessages([]); setError('') }}>
           {text.newChat}
         </button>
-        <h2 className="mb-3 mt-6 text-sm font-black uppercase tracking-wide text-slate-500">{text.conversations}</h2>
+        <h2 className="mb-3 mt-6 text-sm font-bold text-slate-500">{text.conversations}</h2>
         <ul className="space-y-2">
           {conversations.map((conversation) => <li key={conversation.id}>
             <button
@@ -233,11 +232,11 @@ export default function TutorPage() {
         </ul>
       </aside>
 
-      <section className="flex min-h-[430px] flex-col rounded-3xl border border-slate-200 bg-white p-4 dark:border-white/10 dark:bg-white/5 sm:p-6" aria-label={text.title}>
+      <section className="flex min-h-[430px] flex-col panel p-4 sm:p-6" aria-label={text.title}>
         <div className="flex-1 space-y-4 overflow-y-auto" aria-live="polite">
           {messages.length === 0 && <p className="rounded-2xl bg-cream p-4 text-slate-600 dark:bg-white/5 dark:text-slate-300">{text.unavailable}</p>}
           {messages.map((message) => <article key={message.id} className={`max-w-[95%] whitespace-pre-wrap rounded-2xl p-4 sm:max-w-[85%] ${message.role === 'user' ? 'ml-auto bg-cobalt text-white' : 'bg-cream text-slateink dark:bg-white/10 dark:text-white'}`}>
-            <p className="text-xs font-black uppercase tracking-wide opacity-70">{message.role === 'user' ? account.displayName : text.tutor}</p>
+            <p className="text-xs font-bold opacity-70">{message.role === 'user' ? account.displayName : text.tutor}</p>
             <p className="mt-2 leading-7">{message.content}</p>
             {message.role === 'assistant' && czechLines(message.content) && <SpeakButtons text={czechLines(message.content)} />}
           </article>)}
@@ -252,7 +251,7 @@ export default function TutorPage() {
             onChange={(event) => setDraft(event.target.value)}
             placeholder={text.input}
           />
-          <button type="button" className="button-secondary" onClick={dictate}>{language === 'hi' ? '🎙 चेक में बोलें' : '🎙 Speak in Czech'}</button>
+          <button type="button" className="button-secondary" onClick={dictate}>{language === 'hi' ? 'चेक में बोलें' : 'Speak in Czech'}</button>
           <div className="flex flex-wrap justify-between gap-3">
             {conversationId !== null && <button type="button" className="button-secondary" onClick={() => void deleteConversation()}>{text.delete}</button>}
             <button className="button-primary ml-auto" type="submit" disabled={sending || !draft.trim()}>

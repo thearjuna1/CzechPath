@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Mic, Square, Volume2 } from 'lucide-react'
 import { useAuth } from './auth'
 import { useLanguage } from './i18n'
 import { getCzechVoices, speakCzech } from './voice'
@@ -54,7 +55,7 @@ export function SpeakButtons({ text, label }: { text: string; label?: string }) 
   return <div className="mt-3">
     <div className="flex flex-wrap items-center justify-center gap-2">
       <button type="button" className="button-secondary" onClick={play}>
-        🔊 {label ?? (hindi ? 'सुनें / दोहराएँ' : 'Play / repeat')}
+        <Volume2 size={18} className="mr-2 inline align-text-bottom" aria-hidden="true" />{label ?? (hindi ? 'सुनें / दोहराएँ' : 'Play / repeat')}
       </button>
       <label className="text-xs font-bold">
         <span className="sr-only">{hindi ? 'गति' : 'Speed'}</span>
@@ -117,7 +118,8 @@ export function Recorder() {
   }
   return <div className="mt-4 rounded-2xl border border-slate-200 p-4 dark:border-white/10">
     <button type="button" className="button-secondary w-full" onClick={() => recording ? recorder.current?.stop() : void start()}>
-      {recording ? (hindi ? '⏹ रिकॉर्डिंग रोकें' : '⏹ Stop recording') : (hindi ? '🎙 अपनी आवाज़ रिकॉर्ड करें' : '🎙 Record yourself')}
+      {recording ? <Square size={16} className="mr-2 inline" aria-hidden="true" /> : <Mic size={18} className="mr-2 inline align-text-bottom" aria-hidden="true" />}
+      {recording ? (hindi ? 'रिकॉर्डिंग रोकें' : 'Stop recording') : (hindi ? 'अपनी आवाज़ रिकॉर्ड करें' : 'Record yourself')}
     </button>
     {notice && <p role="status" className="mt-2 rounded-xl bg-amber/10 p-3 text-sm">{notice}</p>}
     {url && <audio className="mt-3 w-full" controls src={url} aria-label={hindi ? 'आपकी रिकॉर्डिंग' : 'Your recording'} />}

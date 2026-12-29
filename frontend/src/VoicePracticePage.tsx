@@ -211,8 +211,7 @@ export default function VoicePracticePage() {
   return <main className="mx-auto min-h-[70vh] max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
     <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
       <div>
-        <p className="text-sm font-extrabold uppercase tracking-[.18em] text-cobalt">CzechPath</p>
-        <h1 className="mt-2 text-4xl font-black">{text.title}</h1>
+        <h1 className="mt-2 text-4xl font-bold">{text.title}</h1>
         <p className="mt-3 max-w-2xl text-slate-600 dark:text-slate-300">{text.intro}</p>
       </div>
       <Link to="/dashboard" className="text-sm font-bold text-cobalt">← {language === 'hi' ? 'डैशबोर्ड' : 'Dashboard'}</Link>
@@ -220,7 +219,7 @@ export default function VoicePracticePage() {
 
     {stats && <div className="mt-6 grid grid-cols-3 gap-3">
       {[[text.attempts, stats.totalAttempts], [text.matches, stats.matchingAttempts], [text.words, stats.practicedWords]]
-        .map(([label, value]) => <div key={String(label)} className="rounded-2xl bg-white p-4 shadow-card dark:bg-white/5">
+        .map(([label, value]) => <div key={String(label)} className="panel p-4">
           <p className="text-xs font-bold text-slate-500">{label}</p>
           <p className="mt-1 text-2xl font-black text-cobalt">{value}</p>
         </div>)}
@@ -234,25 +233,24 @@ export default function VoicePracticePage() {
         </select>
       </label>
       <button type="button" aria-pressed={listening} className="button-secondary" onClick={() => { setListening(!listening); changePrompt(index) }}>
-        {listening ? (language === 'hi' ? '👂 सुनने का अभ्यास चालू' : '👂 Listening practice on') : (language === 'hi' ? '👂 सुनने का अभ्यास' : '👂 Listening practice')}
+        {listening ? (language === 'hi' ? 'सुनने का अभ्यास चालू' : 'Listening practice on') : (language === 'hi' ? 'सुनने का अभ्यास' : 'Listening practice')}
       </button>
     </div>
 
     {error && <p role="alert" className="mt-5 rounded-2xl bg-rose-50 p-4 text-sm text-rose-700 dark:bg-rose-950/30 dark:text-rose-200">{error}</p>}
     {loading && <p role="status" className="mt-8">{text.loading}</p>}
     {!loading && !error && !prompt && <section className="mt-8 rounded-3xl bg-white p-8 text-center shadow-card dark:bg-white/5">
-      <p className="text-4xl" aria-hidden="true">🎧</p>
-      <h2 className="mt-3 text-2xl font-black">{text.noPrompts}</h2>
+            <h2 className="mt-3 text-2xl font-black">{text.noPrompts}</h2>
       <Link to="/courses" className="button-primary mt-5 inline-block">{language === 'hi' ? 'पाठ देखें' : 'Browse lessons'}</Link>
     </section>}
 
-    {prompt && <section className="mt-8 rounded-3xl border border-slate-100 bg-white p-5 shadow-card dark:border-white/10 dark:bg-white/5 sm:p-8">
+    {prompt && <section className="mt-8 panel p-5 sm:p-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="rounded-full bg-cobalt/10 px-3 py-1 text-xs font-black text-cobalt">{index + 1} / {prompts.length}</span>
         <span className="text-xs font-bold text-slate-500">{text.lesson}: {prompt.lessonTitle}</span>
       </div>
       <div className="mt-6 rounded-3xl bg-cream px-5 py-8 text-center dark:bg-white/5">
-        <p className="text-xs font-black uppercase tracking-wider text-slate-400">{language === 'hi' ? 'अर्थ' : 'Meaning'}</p>
+        <p className="text-xs font-bold text-slate-500">{language === 'hi' ? 'अर्थ' : 'Meaning'}</p>
         <h2 className="mt-3 text-3xl font-black">{listening && !feedback ? '• • •' : prompt.meaning}</h2>
         {feedback && <p lang="cs" className="mt-2 text-2xl font-black text-cobalt">{feedback.correctText}</p>}
         <p className="mt-3 text-sm text-slate-500">{text.typedOnly}</p>

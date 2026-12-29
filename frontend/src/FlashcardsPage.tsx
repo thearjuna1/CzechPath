@@ -197,8 +197,7 @@ export default function FlashcardsPage() {
   return <main className="mx-auto min-h-[70vh] max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
     <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
       <div>
-        <p className="text-sm font-extrabold uppercase tracking-[.18em] text-cobalt">SM-2</p>
-        <h1 className="mt-2 text-4xl font-black">{text.title}</h1>
+        <h1 className="mt-2 text-4xl font-bold">{text.title}</h1>
         <p className="mt-3 max-w-2xl text-slate-600 dark:text-slate-300">{text.intro}</p>
       </div>
       <Link to="/dashboard" className="text-sm font-bold text-cobalt">← {language === 'hi' ? 'डैशबोर्ड' : 'Dashboard'}</Link>
@@ -210,7 +209,7 @@ export default function FlashcardsPage() {
         [text.new, stats.newCards],
         [text.reviewed, stats.reviewsToday],
         [text.mastered, stats.masteredCards],
-      ].map(([label, value]) => <div key={String(label)} className="rounded-2xl bg-white p-4 shadow-card dark:bg-white/5">
+      ].map(([label, value]) => <div key={String(label)} className="panel p-4">
         <p className="text-xs font-bold text-slate-500">{label}</p>
         <p className="mt-1 text-2xl font-black text-cobalt">{value}</p>
       </div>)}
@@ -230,9 +229,8 @@ export default function FlashcardsPage() {
     {notice && <p role="status" className="mt-5 rounded-2xl bg-emerald/10 p-4 text-sm font-bold text-emerald-800 dark:text-emerald-200">{notice}</p>}
     {loading && <p role="status" className="mt-8">{text.loading}</p>}
 
-    {!loading && !error && !current && <section className="mt-8 rounded-3xl border border-slate-100 bg-white p-8 text-center shadow-card dark:border-white/10 dark:bg-white/5">
-      <p className="text-4xl" aria-hidden="true">✨</p>
-      <h2 className="mt-3 text-2xl font-black">
+    {!loading && !error && !current && <section className="mt-8 panel p-8 text-center">
+            <h2 className="mt-3 text-2xl font-black">
         {view !== 'due' ? (language === 'hi' ? 'इस सूची में अभी कोई कार्ड नहीं है।' : 'No cards in this list yet.') : progressCount === 0 && (stats?.totalReviews ?? 0) > 0 ? text.caughtUp : text.noCards}
       </h2>
       <p className="mt-2 text-sm text-slate-500">{text.intro}</p>
@@ -240,17 +238,17 @@ export default function FlashcardsPage() {
       {progressCount === 0 && <Link className="button-primary mt-5 inline-block" to="/courses">{language === 'hi' ? 'पाठ देखें' : 'Browse lessons'}</Link>}
     </section>}
 
-    {current && <section className="mt-8 rounded-3xl border border-slate-100 bg-white p-5 shadow-card dark:border-white/10 dark:bg-white/5 sm:p-8">
+    {current && <section className="mt-8 panel p-5 sm:p-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="rounded-full bg-cobalt/10 px-3 py-1 text-xs font-black text-cobalt">{text.position} · {cards.length}</span>
         <span className="text-xs font-bold text-slate-500">{text.lesson}: {current.lessonTitle}</span>
       </div>
       <div className="mt-7 min-h-44 rounded-3xl bg-cream px-5 py-8 text-center dark:bg-white/5 sm:px-8">
-        <p className="text-xs font-black uppercase tracking-wider text-slate-400">{language === 'hi' ? 'अर्थ' : 'Meaning'}</p>
+        <p className="text-xs font-bold text-slate-500">{language === 'hi' ? 'अर्थ' : 'Meaning'}</p>
         <h2 className="mt-3 text-3xl font-black">{current.teachingText}</h2>
         {current.secondaryText && <p className="mt-2 text-sm text-slate-500">{current.secondaryText}</p>}
         {revealed && <div className="mt-7 border-t border-slate-200 pt-5 dark:border-white/10">
-          <p className="text-xs font-black uppercase tracking-wider text-cobalt">{language === 'hi' ? 'चेक' : 'Czech'}</p>
+          <p className="text-xs font-bold text-cobalt">{language === 'hi' ? 'चेक' : 'Czech'}</p>
           <p className="mt-2 text-3xl font-black" lang="cs">{current.czechText}</p>
           {current.pronunciation && <p className="mt-2 text-sm text-slate-500">{current.pronunciation}</p>}
           {current.czechExample && <p className="mt-3 text-sm italic text-slate-600 dark:text-slate-300" lang="cs">“{current.czechExample}”</p>}
