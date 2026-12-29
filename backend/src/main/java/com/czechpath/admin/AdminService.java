@@ -30,9 +30,9 @@ import org.springframework.web.server.ResponseStatusException;
 public class AdminService {
     /** Types whose answer is edited as text. The others keep their structured answers. */
     private static final Set<String> CHOICE_TYPES =
-            Set.of("MULTIPLE_CHOICE", "FILL_IN_THE_BLANKS", "LISTENING_COMPREHENSION");
+            Set.of("MULTIPLE_CHOICE", "LISTENING_COMPREHENSION");
     private static final Set<String> TEXT_TYPES =
-            Set.of("TRANSLATION", "WRITING", "SPEAKING", "CORRECT_SPELLING", "GRAMMAR_CORRECTION");
+            Set.of("TRANSLATION", "FILL_IN_THE_BLANKS", "WRITING", "SPEAKING", "CORRECT_SPELLING", "GRAMMAR_CORRECTION");
     private static final Set<String> ORDER_TYPES = Set.of("SENTENCE_ORDERING", "SENTENCE_CONSTRUCTION");
 
     private final JdbcTemplate jdbc;
