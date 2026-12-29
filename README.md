@@ -50,7 +50,7 @@ When the backend runs directly on the same host as Ollama, the default endpoint 
 
 ## Curriculum
 
-Fifteen starter lessons (three per level, A0 to B2) with English and Hindi support. This is a starter curriculum, not a complete course for each level, and the Czech and Hindi text has not been reviewed by native speakers.
+Twenty-five starter lessons (five per level, A0 to B2) with English and Hindi support. This is a starter curriculum, not a complete course for each level, and the Czech and Hindi text has not been reviewed by native speakers.
 
 ## Voice and tutor limits
 

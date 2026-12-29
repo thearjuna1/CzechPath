@@ -39,11 +39,11 @@ class CurriculumContentTest {
     }
 
     @Test
-    void everyCefrLevelHasAtLeastThreeLessons() {
+    void everyCefrLevelHasAtLeastFiveLessons() {
         assertEquals(5, count("""
                 SELECT COUNT(*) FROM (SELECT c.cefr_code FROM courses c
                   JOIN units u ON u.course_id=c.id JOIN lessons l ON l.unit_id=u.id
-                  GROUP BY c.cefr_code HAVING COUNT(l.id) >= 3) levels
+                  GROUP BY c.cefr_code HAVING COUNT(l.id) >= 5) levels
                 """));
     }
 }
