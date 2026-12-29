@@ -78,11 +78,23 @@ def main():
 
         # The free lesson: answer the first exercise through the interface.
         visit("/lessons/hello-and-polite-words", "preview-lesson")
-        page.get_by_role("button", name=re.compile("Check answer")).click()
+        check = page.get_by_role("button", name="Check answer")
+        card = check.locator("xpath=..")
+        if card.locator("select").count():
+            for select in card.locator("select").all():
+                select.select_option(index=1)
+        elif card.locator("input").count():
+            card.locator("input").first.fill("Ahoj")
+        else:
+            card.locator("div.grid button").first.click()
+        check.click()
+        page.wait_for_timeout(2000)
+        print("exercise card:", card.inner_text().replace("\n", " | "))
+        print("alerts:", page.get_by_role("alert").all_inner_texts())
         expect(page.get_by_role("status").filter(has_text=re.compile("Correct|Not quite")).first).to_be_visible()
 
         # A premium lesson is refused to an ordinary learner.
-        locked = page.request.get(BASE + "/api/curriculum/lessons/a0-where-is-it?language=en")
+        locked = page.request.get(BASE + "/api/curriculum/lessons/numbers-and-time?language=en")
         if locked.status == 200:
             problems.append("a premium lesson was readable without access")
         if page.request.get(BASE + "/api/admin/overview").status != 403:
