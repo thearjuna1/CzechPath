@@ -76,6 +76,8 @@
 }
 
 /* Keep small coloured text readable on both grounds. */
+.text-slate-500 { color: #55607a; }
+.text-cobalt { color: #443cc9; }
 .text-emerald { color: #047857; }
 .dark .text-emerald { color: #6ee7b7; }
 .dark .text-cobalt { color: #aab4ff; }
