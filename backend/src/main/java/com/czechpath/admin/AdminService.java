@@ -68,6 +68,10 @@ public class AdminService {
                   EXISTS(SELECT 1 FROM access_entitlements a WHERE a.user_id=u.id AND a.revoked_at IS NULL) lifetime
                 FROM users u ORDER BY u.id DESC LIMIT 100
                 """));
+        result.put("payments", jdbc.queryForList("""
+                SELECT o.id,u.email,o.provider,o.currency,o.amount_minor amountMinor,o.status,o.created_at at
+                FROM payment_orders o JOIN users u ON u.id=o.user_id ORDER BY o.id DESC LIMIT 100
+                """));
         result.put("audit", jdbc.queryForList("""
                 SELECT admin_email admin,action,target,created_at at FROM admin_audit_log ORDER BY id DESC LIMIT 50
                 """));

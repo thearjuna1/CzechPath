@@ -14,6 +14,7 @@ type Overview = {
   lessons: LessonRow[]
   pricing: Price[]
   users: User[]
+  payments: { id: number; email: string; provider: string; currency: string; amountMinor: number; status: string }[]
   audit: { admin: string; action: string; target: string; at: string }[]
 }
 type Item = Record<string, unknown> & { id?: number }
@@ -73,7 +74,7 @@ export default function AdminPage() {
   const tx = (english: string, hindi: string) => language === 'hi' ? hindi : english
   const [overview, setOverview] = useState<Overview | null>(null)
   const [lesson, setLesson] = useState<Lesson | null>(null)
-  const [tab, setTab] = useState<'lessons' | 'pricing' | 'users' | 'audit'>('lessons')
+  const [tab, setTab] = useState<'lessons' | 'pricing' | 'users' | 'payments' | 'audit'>('lessons')
   const [newType, setNewType] = useState(newTypes[0])
   const [course, setCourse] = useState(0)
   const [message, setMessage] = useState('')
@@ -140,7 +141,7 @@ export default function AdminPage() {
         <div key={key} className="rounded-2xl border border-slate-200 p-4 dark:border-white/10"><dt className="text-xs">{label}</dt><dd className="text-2xl font-black">{overview.stats[key] ?? 0}</dd></div>)}
     </dl>
     <div className="mt-6 flex flex-wrap gap-2">
-      {([['lessons', tx('Lessons', 'पाठ')], ['pricing', tx('Pricing', 'मूल्य')], ['users', tx('Users', 'उपयोगकर्ता')], ['audit', tx('Activity log', 'गतिविधि')]] as const).map(([key, label]) =>
+      {([['lessons', tx('Lessons', 'पाठ')], ['pricing', tx('Pricing', 'मूल्य')], ['users', tx('Users', 'उपयोगकर्ता')], ['payments', tx('Payments', 'भुगतान')], ['audit', tx('Activity log', 'गतिविधि')]] as const).map(([key, label]) =>
         <button key={key} aria-pressed={tab === key} className={`${tab === key ? 'button-primary' : 'button-secondary'} !px-4 !py-2`} onClick={() => setTab(key)}>{label}</button>)}
     </div>
     {error && <p role="alert" className="mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
@@ -220,6 +221,11 @@ export default function AdminPage() {
           if (window.confirm(user.email)) void change(`/api/admin/users/${user.id}/access`, 'PUT', { lifetime: !user.lifetime })
         }}>{user.lifetime ? tx('Remove lifetime access', 'आजीवन पहुँच हटाएँ') : tx('Grant lifetime access', 'आजीवन पहुँच दें')}</button>
       </li>)}
+    </ul>}
+
+    {tab === 'payments' && <ul className={panel}>
+      {overview.payments.length === 0 && <li className="text-sm">{tx('No payment records yet.', 'अभी कोई भुगतान रिकॉर्ड नहीं।')}</li>}
+      {overview.payments.map((payment) => <li key={payment.id} className="break-words py-1 text-sm">#{payment.id} · {payment.email} · {payment.provider} · {(payment.amountMinor / 100).toFixed(2)} {payment.currency} · {payment.status}</li>)}
     </ul>}
 
     {tab === 'audit' && <ul className={panel}>

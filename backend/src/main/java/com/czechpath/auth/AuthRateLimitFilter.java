@@ -51,6 +51,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
                 || path.equals("/api/auth/password-reset/complete")
                 || path.matches("^/api/voice/practice/[0-9]+$")
                 || path.equals("/api/tutor/chat")
+                || path.equals("/api/payments/checkout")
                 || path.matches("^/api/curriculum/exercises/[0-9]+/submit$");
     }
 

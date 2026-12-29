@@ -7,6 +7,7 @@ import FlashcardsPage from './FlashcardsPage'
 import VoicePracticePage from './VoicePracticePage'
 import TutorPage from './TutorPage'
 import AdminPage from './AdminPage'
+import PaymentPanel from './PaymentPanel'
 import { LanguageProvider, useLanguage } from './i18n'
 import { Recorder, SpeakButtons } from './audio'
 
@@ -265,6 +266,7 @@ function Landing({ language }: { language: TeachingLanguage }) {
 }
 
 function PricingPage() {
+  const { t } = useLanguage()
   const [pricing, setPricing] = useState<Pricing[]>([])
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -287,26 +289,26 @@ function PricingPage() {
 
   return <main className="mx-auto min-h-[70vh] max-w-7xl px-5 py-16 sm:px-8 sm:py-24">
     <div className="mx-auto max-w-3xl text-center">
-      <p className="text-sm font-extrabold uppercase tracking-[.18em] text-cobalt">One payment. Keep learning.</p>
-      <h1 className="mt-3 text-4xl font-black tracking-tight sm:text-5xl">Simple, regional pricing</h1>
-      <p className="mt-5 text-lg leading-8 text-slate-600 dark:text-slate-300">Planned lifetime pricing: ₹499 INR in India and 200 CZK in every other country.</p>
+      <p className="text-sm font-extrabold uppercase tracking-[.18em] text-cobalt">{t("One payment. Keep learning.")}</p>
+      <h1 className="mt-3 text-4xl font-black tracking-tight sm:text-5xl">{t("Simple, regional pricing")}</h1>
+      <p className="mt-5 text-lg leading-8 text-slate-600 dark:text-slate-300">{t("Planned lifetime pricing: ₹499 INR in India and 200 CZK in every other country.")}</p>
     </div>
     <div className="mx-auto mt-10 max-w-3xl rounded-[2rem] border border-slate-100 bg-white p-6 shadow-card dark:border-white/10 dark:bg-white/5 sm:p-10">
       <div className="flex flex-col justify-between gap-4 border-b border-slate-100 pb-6 dark:border-white/10 sm:flex-row sm:items-center">
-        <div><span className="inline-flex rounded-full bg-emerald/10 px-3 py-1 text-xs font-extrabold uppercase tracking-wide text-emerald">Planned lifetime access</span><h2 className="mt-3 text-2xl font-black">CzechPath, all the way</h2></div>
-        <div className="text-left sm:text-right"><span className="text-sm font-semibold text-slate-500">One-time lifetime price</span><div className="text-3xl font-black text-cobalt">Price preview</div></div>
+        <div><span className="inline-flex rounded-full bg-emerald/10 px-3 py-1 text-xs font-extrabold uppercase tracking-wide text-emerald">{t("Planned lifetime access")}</span><h2 className="mt-3 text-2xl font-black">{t("CzechPath, all the way")}</h2></div>
+        <div className="text-left sm:text-right"><span className="text-sm font-semibold text-slate-500">{t("One-time lifetime price")}</span><div className="text-3xl font-black text-cobalt">{t("Price preview")}</div></div>
       </div>
       <ul className="grid gap-3 py-6 text-sm font-semibold sm:grid-cols-2">
-        {['Planned CEFR learning path from A0 to B2', 'Designed for English or Hindi learners', 'Planned lessons, practice, and revision', 'One-time lifetime price; no subscription'].map((feature) => <li key={feature} className="flex items-start gap-2"><Check size={18} className="mt-0.5 shrink-0 text-emerald" />{feature}</li>)}
+        {['Planned CEFR learning path from A0 to B2', 'Designed for English or Hindi learners', 'Planned lessons, practice, and revision', 'One-time lifetime price; no subscription'].map((feature) => <li key={feature} className="flex items-start gap-2"><Check size={18} className="mt-0.5 shrink-0 text-emerald" />{t(feature)}</li>)}
       </ul>
-      {loading ? <div role="status" className="rounded-2xl bg-cream p-4 text-sm text-slate-500 dark:bg-white/5">Loading regional prices…</div> :
-        error ? <div role="alert" className="rounded-2xl bg-rose-50 p-4 text-sm font-medium text-rose-700 dark:bg-rose-950/30 dark:text-rose-200">{error}</div> :
+      {loading ? <div role="status" className="rounded-2xl bg-cream p-4 text-sm text-slate-500 dark:bg-white/5">{t("Loading regional prices…")}</div> :
+        error ? <div role="alert" className="rounded-2xl bg-rose-50 p-4 text-sm font-medium text-rose-700 dark:bg-rose-950/30 dark:text-rose-200">{t(error)}</div> :
           <div className="grid gap-3 sm:grid-cols-2" aria-label="Regional pricing">
             {pricing.map((item) => <div key={item.regionCode} className="flex items-center justify-between rounded-2xl bg-cream px-4 py-3 dark:bg-white/5">
-              <span className="font-bold">{regionLabel(item.regionCode)}</span><span className="font-extrabold text-cobalt">{item.displayAmount}</span>
+              <span className="font-bold">{t(regionLabel(item.regionCode))}</span><span className="font-extrabold text-cobalt">{item.displayAmount}</span>
             </div>)}
           </div>}
-      <p className="mt-5 text-xs leading-5 text-slate-500">Checkout is not enabled yet. These are planned prices; no payment is taken and no learning access is granted here.</p>
+      <PaymentPanel />
     </div>
   </main>
 }
