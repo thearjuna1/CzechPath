@@ -54,6 +54,7 @@ czechpath:
   admin-email: ${CZECHPATH_ADMIN_EMAIL:}
   app-base-url: ${APP_BASE_URL:http://localhost:5173}
   mail-from: ${MAIL_FROM:no-reply@czechpath.local}
+  audio-storage-dir: ${AUDIO_STORAGE_DIR:data/audio}
   avatar-storage-dir: ${AVATAR_STORAGE_DIR:data/avatars}
   # Payments stay off unless switched on here. Test keys only, unless allow-live is true.
   payments:

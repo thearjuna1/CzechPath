@@ -8,6 +8,9 @@ import com.czechpath.admin.AdminDtos.PriceInput;
 import com.czechpath.admin.AdminDtos.SectionInput;
 import com.czechpath.admin.AdminDtos.WordInput;
 import jakarta.validation.Valid;
+import java.io.IOException;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.multipart.MultipartFile;
 import java.util.Map;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,8 +27,51 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminController {
     private final AdminService service;
 
-    public AdminController(AdminService service) {
+    private final CatalogueService catalogue;
+
+    public AdminController(AdminService service, CatalogueService catalogue) {
+        this.catalogue = catalogue;
         this.service = service;
+    }
+
+    @GetMapping("/catalogue")
+    public Map<String, Object> catalogue() {
+        return catalogue.catalogue();
+    }
+
+    @GetMapping("/analytics")
+    public Map<String, Object> analytics() {
+        return catalogue.analytics();
+    }
+
+    @PutMapping("/levels/{code}")
+    public void level(@PathVariable String code, @Valid @RequestBody AdminDtos.LevelInput input) {
+        catalogue.updateLevel(code, input.title());
+    }
+
+    @PutMapping("/courses/{id}")
+    public void course(@PathVariable long id, @Valid @RequestBody AdminDtos.CatalogueInput input) {
+        catalogue.updateCourse(id, input);
+    }
+
+    @PostMapping("/units")
+    public void addUnit(@Valid @RequestBody AdminDtos.NewUnit input) {
+        catalogue.createUnit(input);
+    }
+
+    @PutMapping("/units/{id}")
+    public void unit(@PathVariable long id, @Valid @RequestBody AdminDtos.CatalogueInput input) {
+        catalogue.updateUnit(id, input);
+    }
+
+    @PostMapping("/vocabulary/{id}/audio")
+    public void audio(@PathVariable long id, @RequestParam("file") MultipartFile file) throws IOException {
+        service.saveAudio(id, file.getBytes());
+    }
+
+    @DeleteMapping("/vocabulary/{id}/audio")
+    public void removeAudio(@PathVariable long id) {
+        service.deleteAudio(id);
     }
 
     @GetMapping("/overview")

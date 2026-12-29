@@ -22,7 +22,7 @@ record SectionDto(long id, String sectionType, int sortOrder, String title, Stri
 }
 
 record VocabularyDto(long id, String czechText, String pronunciation, String czechExample,
-                     String primaryText, String secondaryText) {
+                     String primaryText, String secondaryText, String audioUrl) {
 }
 
 record ExerciseDto(long id, String exerciseType, int sortOrder, String promptCzech,

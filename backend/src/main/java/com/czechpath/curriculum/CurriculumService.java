@@ -127,13 +127,15 @@ public class CurriculumService {
                 language, base.id());
         List<VocabularyDto> vocabulary = jdbc.query("""
                 SELECT v.id,v.czech_text,v.pronunciation,v.czech_example,
-                       vt.primary_text,vt.secondary_text
+                       vt.primary_text,vt.secondary_text,
+                       EXISTS(SELECT 1 FROM vocabulary_audio va WHERE va.vocabulary_id=v.id) has_audio
                 FROM vocabulary v JOIN vocabulary_translations vt
                   ON vt.vocabulary_id=v.id AND vt.language_code=?
                 WHERE v.lesson_id=? ORDER BY v.sort_order
                 """, (rs, row) -> new VocabularyDto(rs.getLong("id"), fixUtf8(rs.getString("czech_text")),
                 rs.getString("pronunciation"), fixUtf8(rs.getString("czech_example")),
-                fixUtf8(rs.getString("primary_text")), fixUtf8(rs.getString("secondary_text"))),
+                fixUtf8(rs.getString("primary_text")), fixUtf8(rs.getString("secondary_text")),
+                rs.getBoolean("has_audio") ? "/api/curriculum/audio/" + rs.getLong("id") : null),
                 language, base.id());
         List<ExerciseDto> exercises = jdbc.query("""
                 SELECT e.id,e.exercise_type,e.sort_order,e.prompt_czech,e.options_json,e.config_json,
@@ -527,6 +529,25 @@ public class CurriculumService {
     }
 
     /** Admins may preview drafts; learners only ever see published lessons. */
+    public record AudioFile(String fileName, String contentType) {
+    }
+
+    /** A recording is as private as the lesson its word belongs to. */
+    public AudioFile audio(long vocabularyId, Authentication authentication) {
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT a.file_name,a.content_type,l.published,l.is_preview
+                FROM vocabulary_audio a JOIN vocabulary v ON v.id=a.vocabulary_id
+                JOIN lessons l ON l.id=v.lesson_id WHERE a.vocabulary_id=?
+                """, vocabularyId);
+        boolean allowed = !rows.isEmpty() && (isAdmin(authentication)
+                || Boolean.TRUE.equals(rows.getFirst().get("published"))
+                && (Boolean.TRUE.equals(rows.getFirst().get("is_preview")) || hasPremiumAccess(authentication)));
+        if (!allowed) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Recording not found.");
+        }
+        return new AudioFile((String) rows.getFirst().get("file_name"), (String) rows.getFirst().get("content_type"));
+    }
+
     private static boolean isAdmin(Authentication authentication) {
         return authentication != null && authentication.getAuthorities().stream()
                 .anyMatch(authority -> authority.getAuthority().equals("ROLE_ADMIN"));

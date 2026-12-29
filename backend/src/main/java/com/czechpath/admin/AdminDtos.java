@@ -18,7 +18,7 @@ public final class AdminDtos {
                              @NotBlank @Size(max = 500) String objective) {
     }
 
-    public record NewLesson(long courseId,
+    public record NewLesson(long courseId, Long unitId,
                             @NotBlank @Pattern(regexp = "[a-z0-9]+(-[a-z0-9]+)*") @Size(max = 64) String slug,
                             @NotNull @Valid LessonText en, @NotNull @Valid LessonText hi) {
     }
@@ -41,11 +41,28 @@ public final class AdminDtos {
                                 @NotBlank @Size(max = 500) String promptEn, @Size(max = 1000) String feedbackEn,
                                 @NotBlank @Size(max = 500) String promptHi, @Size(max = 1000) String feedbackHi,
                                 List<@NotBlank String> choicesEn, List<@NotBlank String> answersEn,
-                                List<@NotBlank String> choicesHi, List<@NotBlank String> answersHi) {
+                                List<@NotBlank String> choicesHi, List<@NotBlank String> answersHi,
+                                @Size(max = 2000) String passage, List<@NotBlank String> pairs,
+                                List<@NotBlank String> pairsHi) {
     }
 
     public record PriceInput(@Positive long amountMinor, @NotBlank @Size(max = 32) String displayAmount,
                              boolean active) {
+    }
+
+    public record CatalogueText(@NotBlank @Size(max = 160) String title, @Size(max = 1000) String description) {
+    }
+
+    public record CatalogueInput(boolean published, @NotNull @Valid CatalogueText en,
+                                 @NotNull @Valid CatalogueText hi) {
+    }
+
+    public record NewUnit(long courseId,
+                          @NotBlank @Pattern(regexp = "[a-z0-9]+(-[a-z0-9]+)*") @Size(max = 64) String slug,
+                          @NotNull @Valid CatalogueText en, @NotNull @Valid CatalogueText hi) {
+    }
+
+    public record LevelInput(@NotBlank @Size(max = 80) String title) {
     }
 
     public record AccessInput(boolean lifetime) {

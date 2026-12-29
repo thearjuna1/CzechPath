@@ -84,7 +84,7 @@ public class SecurityConfiguration {
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers(HttpMethod.GET, "/api/public/**", "/api/auth/csrf",
                                 "/api/auth/me", "/api/curriculum/courses",
-                                "/api/curriculum/courses/**", "/api/curriculum/lessons/*",
+                                "/api/curriculum/courses/**", "/api/curriculum/lessons/*", "/api/curriculum/audio/*",
                                 "/actuator/health").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login",
                                 "/api/auth/verify-email", "/api/auth/verification/resend",

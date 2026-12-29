@@ -1,6 +1,7 @@
 package com.czechpath.admin;
 
 import com.czechpath.admin.AdminDtos.ExerciseInput;
+import com.czechpath.curriculum.AudioStorage;
 import com.czechpath.admin.AdminDtos.LessonUpdate;
 import com.czechpath.admin.AdminDtos.NewLesson;
 import com.czechpath.admin.AdminDtos.PriceInput;
@@ -30,7 +31,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class AdminService {
     /** Types whose answer is edited as text. The others keep their structured answers. */
     private static final Set<String> CHOICE_TYPES =
-            Set.of("MULTIPLE_CHOICE", "LISTENING_COMPREHENSION");
+            Set.of("MULTIPLE_CHOICE", "LISTENING_COMPREHENSION", "VOCABULARY_RECALL", "READING_COMPREHENSION");
     private static final Set<String> TEXT_TYPES =
             Set.of("TRANSLATION", "FILL_IN_THE_BLANKS", "WRITING", "SPEAKING", "CORRECT_SPELLING", "GRAMMAR_CORRECTION");
     private static final Set<String> ORDER_TYPES = Set.of("SENTENCE_ORDERING", "SENTENCE_CONSTRUCTION");
@@ -38,7 +39,10 @@ public class AdminService {
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
 
-    public AdminService(JdbcTemplate jdbc, ObjectMapper json) {
+    private final AudioStorage audio;
+
+    public AdminService(JdbcTemplate jdbc, ObjectMapper json, AudioStorage audio) {
+        this.audio = audio;
         this.jdbc = jdbc;
         this.json = json;
     }
@@ -96,7 +100,8 @@ public class AdminService {
                 WHERE s.lesson_id=? ORDER BY s.sort_order
                 """, id));
         lesson.put("vocabulary", jdbc.queryForList("""
-                SELECT v.id,v.czech_text czech,v.pronunciation,v.czech_example example,e.primary_text en,h.primary_text hi
+                SELECT v.id,v.czech_text czech,v.pronunciation,v.czech_example example,e.primary_text en,h.primary_text hi,
+                       EXISTS(SELECT 1 FROM vocabulary_audio a WHERE a.vocabulary_id=v.id) audio
                 FROM vocabulary v
                 LEFT JOIN vocabulary_translations e ON e.vocabulary_id=v.id AND e.language_code='en'
                 LEFT JOIN vocabulary_translations h ON h.vocabulary_id=v.id AND h.language_code='hi'
@@ -107,7 +112,7 @@ public class AdminService {
                        x.expected_answers_json answers,x.options_json choices,
                        e.prompt_text promptEn,e.feedback_text feedbackEn,h.prompt_text promptHi,h.feedback_text feedbackHi,
                        e.options_json choicesEn,e.expected_answers_json answersEn,
-                       h.options_json choicesHi,h.expected_answers_json answersHi
+                       h.options_json choicesHi,h.expected_answers_json answersHi,x.config_json config
                 FROM lesson_exercises x
                 LEFT JOIN lesson_exercise_translations e ON e.exercise_id=x.id AND e.language_code='en'
                 LEFT JOIN lesson_exercise_translations h ON h.exercise_id=x.id AND h.language_code='hi'
@@ -120,6 +125,20 @@ public class AdminService {
                 exercise.put(key, strings(exercise.get(key)));
             }
         }
+        for (Map<String, Object> exercise : exercises) {
+            Object config = exercise.remove("config");
+            exercise.put("passage", node(config).path("passage").asText(""));
+            if ("WORD_MATCHING".equals(exercise.get("type"))) {
+                var pairs = node(config).path("pairs");
+                Object stored = jdbc.queryForObject("SELECT options_json FROM lesson_exercises WHERE id=?",
+                        Object.class, exercise.get("id"));
+                exercise.put("pairs", pairLines(pairs.isObject() ? pairs : node(stored)));
+                Object hindi = jdbc.query("SELECT options_json FROM lesson_exercise_translations "
+                        + "WHERE exercise_id=? AND language_code='hi'",
+                        rs -> rs.next() ? rs.getString(1) : null, exercise.get("id"));
+                exercise.put("pairsHi", pairLines(node(hindi)));
+            }
+        }
         lesson.put("exercises", exercises);
         return lesson;
     }
@@ -129,8 +148,11 @@ public class AdminService {
         if (count("SELECT COUNT(*) FROM lessons WHERE slug=?", input.slug()) > 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "A lesson with this address already exists.");
         }
-        List<Long> units = jdbc.queryForList(
-                "SELECT id FROM units WHERE course_id=? ORDER BY sort_order LIMIT 1", Long.class, input.courseId());
+        List<Long> units = input.unitId() != null
+                ? jdbc.queryForList("SELECT id FROM units WHERE id=? AND course_id=?", Long.class,
+                        input.unitId(), input.courseId())
+                : jdbc.queryForList("SELECT id FROM units WHERE course_id=? ORDER BY sort_order LIMIT 1",
+                        Long.class, input.courseId());
         if (units.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "That course has no unit.");
         }
@@ -205,6 +227,10 @@ public class AdminService {
     public void saveExercise(long lessonId, Long exerciseId, ExerciseInput input) {
         String type = input.type();
         boolean editable = CHOICE_TYPES.contains(type) || TEXT_TYPES.contains(type) || ORDER_TYPES.contains(type);
+        if ("WORD_MATCHING".equals(exerciseId == null ? type : exerciseType(lessonId, exerciseId))) {
+            saveMatching(lessonId, exerciseId, input);
+            return;
+        }
         if (exerciseId != null) {
             child("lesson_exercises", lessonId, exerciseId);
             type = jdbc.queryForObject("SELECT exercise_type FROM lesson_exercises WHERE id=?", String.class, exerciseId);
@@ -247,6 +273,13 @@ public class AdminService {
                 """;
         jdbc.update(sql, id, "en", input.promptEn(), input.feedbackEn());
         jdbc.update(sql, id, "hi", input.promptHi(), input.feedbackHi());
+        if ("READING_COMPREHENSION".equals(type)) {
+            if (input.passage() == null || input.passage().isBlank()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter the text to read.");
+            }
+            jdbc.update("UPDATE lesson_exercises SET config_json=? WHERE id=?",
+                    writeObject(Map.of("passage", input.passage())), id);
+        }
         // Per-language choices override the shared ones for learners, so they must be editable too.
         if (editable) {
             saveOverrides(id, type, "en", input.choicesEn(), input.answersEn(), choices, input.answers());
@@ -299,6 +332,106 @@ public class AdminService {
             jdbc.update("UPDATE access_entitlements SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL", now, userId);
         }
         audit(lifetime ? "GRANT_ACCESS" : "REVOKE_ACCESS", "user " + userId);
+    }
+
+    private String exerciseType(long lessonId, long exerciseId) {
+        child("lesson_exercises", lessonId, exerciseId);
+        return jdbc.queryForObject("SELECT exercise_type FROM lesson_exercises WHERE id=?", String.class, exerciseId);
+    }
+
+    /** Pairs are entered as "Czech = meaning" lines, once for English and once for Hindi. */
+    private void saveMatching(long lessonId, Long exerciseId, ExerciseInput input) {
+        Map<String, String> english = pairs(input.pairs());
+        Map<String, String> hindi = pairs(input.pairsHi());
+        if (!english.keySet().equals(hindi.keySet())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Use the same Czech words in the English and Hindi pairs.");
+        }
+        String config = writeObject(Map.of("pairs", english));
+        long id;
+        if (exerciseId == null) {
+            one("SELECT id FROM lessons WHERE id=?", lessonId);
+            int order = count("SELECT COALESCE(MAX(sort_order),-1)+1 FROM lesson_exercises WHERE lesson_id=?", lessonId);
+            id = insert("INSERT INTO lesson_exercises (lesson_id,exercise_type,sort_order,prompt_czech,answer_czech,"
+                    + "options_json,config_json) VALUES (?,'WORD_MATCHING',?,?,'',?,?)",
+                    lessonId, order, input.promptCzech(), writeObject(english), config);
+        } else {
+            id = exerciseId;
+            jdbc.update("UPDATE lesson_exercises SET prompt_czech=?,options_json=?,config_json=? WHERE id=?",
+                    input.promptCzech(), writeObject(english), config, id);
+        }
+        String sql = """
+                INSERT INTO lesson_exercise_translations (exercise_id,language_code,prompt_text,feedback_text,options_json)
+                VALUES (?,?,?,?,?)
+                ON DUPLICATE KEY UPDATE prompt_text=VALUES(prompt_text),feedback_text=VALUES(feedback_text),
+                    options_json=VALUES(options_json)
+                """;
+        jdbc.update(sql, id, "en", input.promptEn(), input.feedbackEn(), null);
+        jdbc.update(sql, id, "hi", input.promptHi(), input.feedbackHi(), writeObject(hindi));
+        audit("SAVE_EXERCISE", "WORD_MATCHING " + id);
+    }
+
+    private static Map<String, String> pairs(List<String> lines) {
+        Map<String, String> result = new LinkedHashMap<>();
+        for (String line : lines == null ? List.<String>of() : lines) {
+            String[] parts = line.split("=", 2);
+            if (parts.length != 2 || parts[0].isBlank() || parts[1].isBlank()
+                    || result.put(parts[0].trim(), parts[1].trim()) != null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Write one pair per line as: Czech = meaning, with no repeats.");
+            }
+        }
+        if (result.size() < 2 || Set.copyOf(result.values()).size() != result.size()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Matching needs at least two pairs with different meanings.");
+        }
+        return result;
+    }
+
+    private static List<String> pairLines(com.fasterxml.jackson.databind.JsonNode pairs) {
+        List<String> lines = new java.util.ArrayList<>();
+        pairs.fields().forEachRemaining(entry -> lines.add(entry.getKey() + " = " + entry.getValue().asText()));
+        return lines;
+    }
+
+    private com.fasterxml.jackson.databind.JsonNode node(Object stored) {
+        try {
+            return stored == null ? json.createObjectNode() : json.readTree(stored.toString());
+        } catch (JsonProcessingException exception) {
+            return json.createObjectNode();
+        }
+    }
+
+    private String writeObject(Object value) {
+        try {
+            return json.writeValueAsString(value);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    @Transactional
+    public void saveAudio(long wordId, byte[] data) {
+        one("SELECT id FROM vocabulary WHERE id=?", wordId);
+        removeAudioFile(wordId);
+        AudioStorage.Stored stored = audio.save(data);
+        jdbc.update("""
+                INSERT INTO vocabulary_audio (vocabulary_id,file_name,content_type) VALUES (?,?,?)
+                ON DUPLICATE KEY UPDATE file_name=VALUES(file_name),content_type=VALUES(content_type)
+                """, wordId, stored.fileName(), stored.contentType());
+        audit("SAVE_AUDIO", "word " + wordId);
+    }
+
+    @Transactional
+    public void deleteAudio(long wordId) {
+        removeAudioFile(wordId);
+        jdbc.update("DELETE FROM vocabulary_audio WHERE vocabulary_id=?", wordId);
+        audit("DELETE_AUDIO", "word " + wordId);
+    }
+
+    private void removeAudioFile(long wordId) {
+        jdbc.queryForList("SELECT file_name FROM vocabulary_audio WHERE vocabulary_id=?", String.class, wordId)
+                .forEach(audio::delete);
     }
 
     private void saveOverrides(long exerciseId, String type, String language, List<String> choices,

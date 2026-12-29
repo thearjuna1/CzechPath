@@ -3,12 +3,14 @@
 Expects the frontend on :5173 (proxying to the backend), Mailpit on :8025 and the
 `mysql` client configured through the MYSQL_* environment variables.
 """
+import io
 import json
 import os
 import re
 import subprocess
 import sys
 import urllib.request
+import wave
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -133,6 +135,47 @@ def main():
         expect(page.get_by_text("Correct · 100%")).to_be_visible()
         page.get_by_role("button", name="Complete lesson").click()
         page.wait_for_load_state("networkidle")
+
+        # A matching exercise and a recording, added through the editor.
+        visit("/admin", "admin-again")
+        page.get_by_label("Open a lesson").select_option(label="A0 · E2E lesson")
+        exercises = page.locator("details", has=page.locator("summary", has_text=re.compile(r"^Exercises"))).first
+        exercises.locator("summary").first.click()
+        exercises.get_by_text("+ Add").click()
+        exercises.get_by_label("Type").select_option("WORD_MATCHING")
+        exercises.get_by_label("Instruction (English)").last.fill("Match the words")
+        exercises.get_by_label("निर्देश").last.fill("शब्द मिलाएँ")
+        exercises.get_by_label(re.compile("^Pairs, one per line")).fill("Ahoj = Hello\nAno = Yes")
+        exercises.get_by_label(re.compile("^जोड़े")).fill("Ahoj = नमस्ते\nAno = हाँ")
+        exercises.get_by_role("button", name="Add").click()
+        expect(exercises.locator("summary", has_text="Exercises (2)")).to_be_visible()
+
+        words = page.locator("details", has=page.locator("summary", has_text=re.compile(r"^Vocabulary"))).first
+        words.locator("summary").first.click()
+        words.get_by_text("+ Add").click()
+        for label, value in [("Čeština", "Ahoj"), ("English", "Hello"), ("हिन्दी", "नमस्ते")]:
+            words.get_by_label(label, exact=True).fill(value)
+        words.get_by_role("button", name="Add").click()
+        expect(words.locator("summary", has_text="Vocabulary (1)")).to_be_visible()
+        words.locator("summary", has_text=re.compile("^Ahoj$")).click()
+        silence = io.BytesIO()
+        with wave.open(silence, "wb") as sound:
+            sound.setnchannels(1)
+            sound.setsampwidth(2)
+            sound.setframerate(8000)
+            sound.writeframes(b"\0\0" * 800)
+        words.locator("input[type=file]").set_input_files(
+            {"name": "ahoj.wav", "mimeType": "audio/wav", "buffer": silence.getvalue()})
+        expect(words.get_by_role("button", name="Remove recording")).to_be_visible()
+        visit("/lessons/e2e-draft", "lesson-with-audio")
+        source = page.locator("article audio").get_attribute("src")
+        if page.request.get(BASE + source).status != 200:
+            problems.append("the uploaded recording could not be played")
+
+        for tab, text, name in [("Courses", "CEFR levels", "admin-courses"), ("Statistics", "hardest first", "admin-stats")]:
+            visit("/admin", name)
+            page.get_by_role("button", name=tab, exact=True).click()
+            expect(page.get_by_text(text)).to_be_visible()
 
         # Phone width in Hindi.
         page.set_viewport_size({"width": 375, "height": 800})

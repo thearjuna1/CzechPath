@@ -692,7 +692,7 @@ type LessonDetail = {
   premiumLocked: boolean
   estimatedMinutes: number
   sections: { id: number; sectionType: string; sortOrder: number; title: string; body: string }[]
-  vocabulary: { id: number; czechText: string; pronunciation: string; czechExample: string; primaryText: string; secondaryText: string }[]
+  vocabulary: { id: number; czechText: string; audioUrl?: string | null; pronunciation: string; czechExample: string; primaryText: string; secondaryText: string }[]
   exercises: Exercise[]
 }
 
@@ -1054,7 +1054,7 @@ function LessonPlayer() {
       <div className="mt-8 space-y-5">
         {lesson.sections.map((section) => <section key={section.id} className="rounded-3xl bg-white p-5 shadow-card dark:bg-white/5 sm:p-7"><p className="text-xs font-black uppercase tracking-wider text-cobalt">{section.sectionType}</p><h2 className="mt-2 text-xl font-black">{section.title}</h2><p className="mt-3 whitespace-pre-wrap leading-7 text-slate-600 dark:text-slate-300">{section.body}</p></section>)}
       </div>
-      {lesson.vocabulary.length > 0 && <section className="mt-6 rounded-3xl bg-white p-5 shadow-card dark:bg-white/5 sm:p-7"><h2 className="text-xl font-black">{t("Vocabulary")}</h2><div className="mt-4 grid gap-3 sm:grid-cols-2">{lesson.vocabulary.map((word) => <article key={word.id} className="rounded-2xl bg-cream p-4 dark:bg-white/5"><p lang="cs" className="text-lg font-black">{word.czechText}</p><SpeakButtons text={word.czechText} />{word.pronunciation && <p className="mt-1 text-xs text-slate-400">{word.pronunciation}</p>}<p className="mt-2 text-sm font-bold">{word.primaryText}</p>{word.secondaryText && <p className="mt-1 text-xs text-slate-500">{word.secondaryText}</p>}{word.czechExample && <p className="mt-3 text-sm italic text-slate-600 dark:text-slate-300">“{word.czechExample}”</p>}</article>)}</div></section>}
+      {lesson.vocabulary.length > 0 && <section className="mt-6 rounded-3xl bg-white p-5 shadow-card dark:bg-white/5 sm:p-7"><h2 className="text-xl font-black">{t("Vocabulary")}</h2><div className="mt-4 grid gap-3 sm:grid-cols-2">{lesson.vocabulary.map((word) => <article key={word.id} className="rounded-2xl bg-cream p-4 dark:bg-white/5"><p lang="cs" className="text-lg font-black">{word.czechText}</p><SpeakButtons text={word.czechText} />{word.audioUrl && <audio controls preload="none" src={word.audioUrl} className="mt-2 w-full" aria-label={word.czechText} />}{word.pronunciation && <p className="mt-1 text-xs text-slate-400">{word.pronunciation}</p>}<p className="mt-2 text-sm font-bold">{word.primaryText}</p>{word.secondaryText && <p className="mt-1 text-xs text-slate-500">{word.secondaryText}</p>}{word.czechExample && <p className="mt-3 text-sm italic text-slate-600 dark:text-slate-300">“{word.czechExample}”</p>}</article>)}</div></section>}
       {lesson.exercises.length > 0 && <section className="mt-6 rounded-3xl border border-cobalt/15 bg-cobalt/5 p-5 sm:p-7">
         <h2 className="text-xl font-black">{t("Check your understanding")}</h2>
         <div className="mt-3 flex items-center gap-3">

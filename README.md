@@ -58,7 +58,11 @@ Voices, speech recognition and recording depend on the browser and the operating
 
 ## Admin dashboard
 
-Register and verify an account, set `CZECHPATH_ADMIN_EMAIL` to its email, restart the backend, then sign in again and open `/admin`. Admins can edit and publish lessons, edit prices, grant or remove lifetime access, and see payment records and the activity log. Removing access removes it from every source, including purchases, but does not refund anything.
+Register and verify an account, set `CZECHPATH_ADMIN_EMAIL` to its email, restart the backend, then sign in again and open `/admin`. Admins can edit levels, courses, units and lessons, upload pronunciation recordings (stored in `AUDIO_STORAGE_DIR`, played in the lesson view), view learning statistics, edit prices, grant or remove lifetime access, and see payment records and the activity log. Removing access removes it from every source, including purchases, but does not refund anything.
+
+## End-to-end test
+
+`tools/e2e/run.py` drives the real app in a browser. CI runs it on every push with a temporary database and mail catcher.
 
 ## Payments
 

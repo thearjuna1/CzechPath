@@ -24,7 +24,8 @@ type Lesson = {
 }
 
 const newTypes = ['MULTIPLE_CHOICE', 'TRANSLATION', 'FILL_IN_THE_BLANKS', 'WRITING', 'SPEAKING',
-  'CORRECT_SPELLING', 'GRAMMAR_CORRECTION', 'SENTENCE_ORDERING', 'SENTENCE_CONSTRUCTION', 'LISTENING_COMPREHENSION']
+  'CORRECT_SPELLING', 'GRAMMAR_CORRECTION', 'SENTENCE_ORDERING', 'SENTENCE_CONSTRUCTION', 'LISTENING_COMPREHENSION',
+  'VOCABULARY_RECALL', 'READING_COMPREHENSION', 'WORD_MATCHING']
 const field = 'mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-900'
 const panel = 'mt-5 rounded-2xl border border-slate-200 p-4 dark:border-white/10'
 
@@ -74,7 +75,7 @@ export default function AdminPage() {
   const tx = (english: string, hindi: string) => language === 'hi' ? hindi : english
   const [overview, setOverview] = useState<Overview | null>(null)
   const [lesson, setLesson] = useState<Lesson | null>(null)
-  const [tab, setTab] = useState<'lessons' | 'pricing' | 'users' | 'payments' | 'audit'>('lessons')
+  const [tab, setTab] = useState<'lessons' | 'courses' | 'statistics' | 'pricing' | 'users' | 'payments' | 'audit'>('lessons')
   const [newType, setNewType] = useState(newTypes[0])
   const [course, setCourse] = useState(0)
   const [message, setMessage] = useState('')
@@ -103,6 +104,20 @@ export default function AdminPage() {
     } catch (reason) {
       fail(reason)
       return false
+    }
+  }
+
+  async function uploadAudio(wordId: number, file: File) {
+    setError('')
+    setMessage('')
+    const body = new FormData()
+    body.set('file', file)
+    try {
+      await apiRequest(`/api/admin/vocabulary/${wordId}/audio`, { method: 'POST', body })
+      if (lesson) await open(lesson.id)
+      setMessage(tx('Saved.', 'सहेज लिया गया।'))
+    } catch (reason) {
+      fail(reason)
     }
   }
 
@@ -136,6 +151,20 @@ export default function AdminPage() {
     { name: 'answersHi', label: tx('Hindi learners: different answers (optional)', 'हिन्दी शिक्षार्थी: अलग उत्तर (वैकल्पिक)'), list: true },
     { name: 'feedbackEn', label: 'Feedback (English)', optional: true }, { name: 'feedbackHi', label: 'टिप्पणी (हिन्दी)', optional: true }]
 
+  function fieldsFor(type: string): Field[] {
+    const prompts = exerciseFields.filter((item) => item.name.startsWith('prompt'))
+    const feedback = exerciseFields.filter((item) => item.name.startsWith('feedback'))
+    if (type === 'WORD_MATCHING') {
+      return [...prompts,
+        { name: 'pairs', label: 'Pairs, one per line: Czech = English', list: true },
+        { name: 'pairsHi', label: 'जोड़े, हर पंक्ति में एक: Czech = हिन्दी', list: true },
+        ...feedback]
+    }
+    return type === 'READING_COMPREHENSION'
+      ? [...exerciseFields, { name: 'passage', label: tx('Text to read (Czech)', 'पढ़ने का पाठ (चेक)'), long: true }]
+      : exerciseFields
+  }
+
   return <main className="mx-auto max-w-6xl px-5 py-10 sm:px-8">
     <h1 className="text-3xl font-black">{tx('Admin dashboard', 'एडमिन डैशबोर्ड')}</h1>
     <dl className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-5">
@@ -145,7 +174,7 @@ export default function AdminPage() {
         <div key={key} className="rounded-2xl border border-slate-200 p-4 dark:border-white/10"><dt className="text-xs">{label}</dt><dd className="text-2xl font-black">{overview.stats[key] ?? 0}</dd></div>)}
     </dl>
     <div className="mt-6 flex flex-wrap gap-2">
-      {([['lessons', tx('Lessons', 'पाठ')], ['pricing', tx('Pricing', 'मूल्य')], ['users', tx('Users', 'उपयोगकर्ता')], ['payments', tx('Payments', 'भुगतान')], ['audit', tx('Activity log', 'गतिविधि')]] as const).map(([key, label]) =>
+      {([['lessons', tx('Lessons', 'पाठ')], ['courses', tx('Courses', 'कोर्स')], ['statistics', tx('Statistics', 'आँकड़े')], ['pricing', tx('Pricing', 'मूल्य')], ['users', tx('Users', 'उपयोगकर्ता')], ['payments', tx('Payments', 'भुगतान')], ['audit', tx('Activity log', 'गतिविधि')]] as const).map(([key, label]) =>
         <button key={key} aria-pressed={tab === key} className={`${tab === key ? 'button-primary' : 'button-secondary'} !px-4 !py-2`} onClick={() => setTab(key)}>{label}</button>)}
     </div>
     {error && <p role="alert" className="mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
@@ -187,9 +216,22 @@ export default function AdminPage() {
           <summary className="cursor-pointer font-black">{heading} ({items.length})</summary>
           {items.map((item) => <details key={`${item.id}`} className="mt-2">
             <summary className="cursor-pointer text-sm">{String(item.titleEn ?? item.czech ?? `${item.type}: ${item.promptEn}`)}</summary>
-            <ItemForm fields={fields} initial={item} saveLabel={save} deleteLabel={del}
-              onSave={(value) => change(`/api/admin/lessons/${lesson.id}/${kind}/${item.id}`, 'PUT', kind === 'exercises' ? { ...value, type: item.type } : value)}
+            <ItemForm fields={kind === 'exercises' ? fieldsFor(String(item.type)) : fields} initial={item} saveLabel={save} deleteLabel={del}
+              onSave={(value) => change(`/api/admin/lessons/${lesson.id}/${kind}/${item.id}`, 'PUT', kind === 'exercises' ? { answers: [], choices: [], ...value, type: item.type } : value)}
               onDelete={() => remove(`/api/admin/lessons/${lesson.id}/${kind}/${item.id}`)} />
+            {kind === 'vocabulary' && <div className="flex flex-wrap items-center gap-3 pb-3 text-xs">
+              <label className="font-bold">{tx('Recording (MP3, OGG or WAV, up to 2 MB)', 'रिकॉर्डिंग (MP3, OGG या WAV, 2 MB तक)')}
+                <input type="file" accept="audio/mpeg,audio/ogg,audio/wav" className="mt-1 block max-w-full" onChange={(event) => {
+                  const file = event.target.files?.[0]
+                  if (file) void uploadAudio(Number(item.id), file)
+                  event.target.value = ''
+                }} />
+              </label>
+              {Boolean(item.audio) && <>
+                <audio controls preload="none" src={`/api/curriculum/audio/${item.id}`} />
+                <button type="button" className="button-secondary !px-4 !py-2" onClick={() => remove(`/api/admin/vocabulary/${item.id}/audio`)}>{tx('Remove recording', 'रिकॉर्डिंग हटाएँ')}</button>
+              </>}
+            </div>}
           </details>)}
           <details className="mt-3">
             <summary className="cursor-pointer text-sm font-bold">+ {tx('Add', 'जोड़ें')}</summary>
@@ -198,12 +240,15 @@ export default function AdminPage() {
                 {newTypes.map((type) => <option key={type}>{type}</option>)}
               </select>
             </label>}
-            <ItemForm fields={fields} initial={{}} saveLabel={tx('Add', 'जोड़ें')} deleteLabel={del}
-              onSave={(value) => change(`/api/admin/lessons/${lesson.id}/${kind}`, 'POST', kind === 'exercises' ? { ...value, type: newType } : value)} />
+            <ItemForm key={newType} fields={kind === 'exercises' ? fieldsFor(newType) : fields} initial={{}} saveLabel={tx('Add', 'जोड़ें')} deleteLabel={del}
+              onSave={(value) => change(`/api/admin/lessons/${lesson.id}/${kind}`, 'POST', kind === 'exercises' ? { answers: [], choices: [], ...value, type: newType } : value)} />
           </details>
         </details>)}
       </div>}
     </>}
+
+    {tab === 'courses' && <CourseAdmin tx={tx} />}
+    {tab === 'statistics' && <Statistics tx={tx} />}
 
     {tab === 'pricing' && <div className={panel}>
       <p className="text-sm">{tx('Amounts are in the smallest unit (49900 = ₹499).', 'राशि सबसे छोटी इकाई में है (49900 = ₹499)।')}</p>
@@ -236,6 +281,90 @@ export default function AdminPage() {
       {overview.audit.map((entry, index) => <li key={index} className="break-words py-1 text-sm">{String(entry.at).replace('T', ' ').slice(0, 19)} · {entry.admin} · {entry.action} · {entry.target}</li>)}
     </ul>}
   </main>
+}
+
+type Tx = (english: string, hindi: string) => string
+type Entry = { id: number; slug: string; level: string; published: boolean; courseId?: number; titleEn: string | null; descriptionEn: string | null; titleHi: string | null; descriptionHi: string | null }
+type Catalogue = { levels: { code: string; title: string }[]; courses: Entry[]; units: Entry[] }
+
+function CourseAdmin({ tx }: { tx: Tx }) {
+  const [data, setData] = useState<Catalogue | null>(null)
+  const [course, setCourse] = useState(0)
+  const [message, setMessage] = useState('')
+  const load = useCallback(() => apiRequest<Catalogue>('/api/admin/catalogue').then(setData), [])
+  useEffect(() => { load().catch(() => setMessage('The request could not be completed.')) }, [load])
+
+  async function send(path: string, method: string, body: unknown) {
+    setMessage('')
+    try {
+      await apiRequest(path, { method, body: JSON.stringify(body) })
+      await load()
+      setMessage(tx('Saved.', 'सहेज लिया गया।'))
+      return true
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : 'The request could not be completed.')
+      return false
+    }
+  }
+
+  const fields: Field[] = [
+    { name: 'titleEn', label: 'Title (English)' }, { name: 'titleHi', label: 'शीर्षक (हिन्दी)' },
+    { name: 'descriptionEn', label: 'Description (English)', optional: true }, { name: 'descriptionHi', label: 'विवरण (हिन्दी)', optional: true }]
+  const texts = (value: Record<string, unknown>) => ({
+    en: { title: value.titleEn, description: value.descriptionEn },
+    hi: { title: value.titleHi, description: value.descriptionHi },
+  })
+  if (!data) return <p className={panel}>{message || '…'}</p>
+
+  const entries = (kind: 'courses' | 'units') => data[kind].map((entry) => <details key={`${kind}-${entry.id}`} className="mt-2">
+    <summary className="cursor-pointer text-sm">{entry.level} · {entry.titleEn ?? entry.slug}{entry.published ? '' : tx(' (draft)', ' (मसौदा)')}</summary>
+    <ItemForm initial={{ ...entry }} fields={fields} saveLabel={tx('Save', 'सहेजें')} deleteLabel=""
+      onSave={(value) => send(`/api/admin/${kind}/${entry.id}`, 'PUT', { published: entry.published, ...texts(value) })} />
+    <button type="button" className="button-secondary !px-4 !py-2" onClick={() => void send(`/api/admin/${kind}/${entry.id}`, 'PUT', {
+      published: !entry.published,
+      en: { title: entry.titleEn, description: entry.descriptionEn }, hi: { title: entry.titleHi, description: entry.descriptionHi },
+    })}>{entry.published ? tx('Unpublish', 'अप्रकाशित करें') : tx('Publish', 'प्रकाशित करें')}</button>
+  </details>)
+
+  return <>
+    {message && <p role="status" className="mt-4 text-sm font-bold">{message}</p>}
+    <section className={panel}><h2 className="font-black">{tx('CEFR levels', 'CEFR स्तर')}</h2>
+      {data.levels.map((level) => <ItemForm key={level.code} initial={{ id: 1, title: level.title }} fields={[{ name: 'title', label: level.code }]}
+        saveLabel={tx('Save', 'सहेजें')} deleteLabel="" onSave={(value) => send(`/api/admin/levels/${level.code}`, 'PUT', value)} />)}
+    </section>
+    <section className={panel}><h2 className="font-black">{tx('Courses', 'कोर्स')}</h2>{entries('courses')}</section>
+    <section className={panel}><h2 className="font-black">{tx('Units', 'इकाइयाँ')}</h2>{entries('units')}
+      <details className="mt-3"><summary className="cursor-pointer text-sm font-bold">{tx('New unit', 'नई इकाई')}</summary>
+        <label className="mt-2 block text-xs font-bold">{tx('Level', 'स्तर')}
+          <select className={field} value={course || data.courses[0]?.id} onChange={(event) => setCourse(Number(event.target.value))}>
+            {data.courses.map((item) => <option key={item.id} value={item.id}>{item.level}</option>)}
+          </select>
+        </label>
+        <ItemForm initial={{}} fields={[{ name: 'slug', label: tx('Web address (a-z, 0-9, hyphens)', 'वेब पता (a-z, 0-9, -)') }, ...fields]}
+          saveLabel={tx('Create draft', 'मसौदा बनाएँ')} deleteLabel=""
+          onSave={(value) => send('/api/admin/units', 'POST', { courseId: course || data.courses[0]?.id, slug: value.slug, ...texts(value) })} />
+      </details>
+    </section>
+  </>
+}
+
+type Analytics = { newUsers30Days: number; activeLearners7Days: number; lessons: { id: number; title: string; attempts: number; correctPercent: number; completions: number }[] }
+
+function Statistics({ tx }: { tx: Tx }) {
+  const [data, setData] = useState<Analytics | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    apiRequest<Analytics>('/api/admin/analytics').then(setData).catch((reason: unknown) => setError(reason instanceof Error ? reason.message : 'The request could not be completed.'))
+  }, [])
+  if (!data) return <p className={panel}>{error || '…'}</p>
+
+  return <section className={panel}>
+    <p className="text-sm">{tx('New accounts, last 30 days', 'नए खाते, पिछले 30 दिन')}: <strong>{data.newUsers30Days}</strong></p>
+    <p className="text-sm">{tx('Learners active, last 7 days', 'सक्रिय शिक्षार्थी, पिछले 7 दिन')}: <strong>{data.activeLearners7Days}</strong></p>
+    <h2 className="mt-4 font-black">{tx('Lessons, hardest first', 'पाठ, सबसे कठिन पहले')}</h2>
+    {data.lessons.length === 0 && <p className="text-sm">{tx('No attempts yet.', 'अभी कोई प्रयास नहीं।')}</p>}
+    <ul>{data.lessons.map((row) => <li key={row.id} className="py-1 text-sm">{row.title} · {row.correctPercent}% {tx('correct', 'सही')} · {row.attempts} {tx('attempts', 'प्रयास')} · {row.completions} {tx('completions', 'पूरे')}</li>)}</ul>
+  </section>
 }
 
 function LessonSettings({ lesson, fields, tx, onSave }: {
