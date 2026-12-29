@@ -62,7 +62,7 @@ public class CurriculumController {
             @PathVariable long exerciseId,
             @Valid @RequestBody ExerciseSubmissionRequest request,
             Authentication authentication) {
-        return service.submitExercise(exerciseId, request.answer(), authentication);
+        return service.submitExercise(exerciseId, request.answer(), request.language(), authentication);
     }
 
     @GetMapping("/exercises/history")
@@ -81,6 +81,6 @@ public class CurriculumController {
     public record ExerciseAnswer(long exerciseId, @NotBlank String answer) {
     }
 
-    public record ExerciseSubmissionRequest(@NotBlank String answer) {
+    public record ExerciseSubmissionRequest(@NotBlank String answer, String language) {
     }
 }

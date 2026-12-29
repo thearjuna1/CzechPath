@@ -101,12 +101,12 @@ public class CurriculumService {
                        lt.title,lt.objective,lt.summary
                 FROM lessons l JOIN lesson_translations lt
                   ON lt.lesson_id=l.id AND lt.language_code=?
-                WHERE l.slug=? AND l.published=TRUE
+                WHERE l.slug=? AND (l.published=TRUE OR ?)
                 """, (rs, row) -> new LessonDetail(
                 rs.getLong("id"), rs.getString("slug"), fixUtf8(rs.getString("title")),
                 fixUtf8(rs.getString("objective")), fixUtf8(rs.getString("summary")),
                 rs.getBoolean("is_preview"), false, rs.getInt("estimated_minutes"),
-                List.of(), List.of(), List.of()), language, slug);
+                List.of(), List.of(), List.of()), language, slug, isAdmin(authentication));
         if (list.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "This lesson was not found.");
         }
@@ -127,24 +127,44 @@ public class CurriculumService {
                 language, base.id());
         List<VocabularyDto> vocabulary = jdbc.query("""
                 SELECT v.id,v.czech_text,v.pronunciation,v.czech_example,
-                       vt.primary_text,vt.secondary_text
+                       vt.primary_text,vt.secondary_text,
+                       EXISTS(SELECT 1 FROM vocabulary_audio va WHERE va.vocabulary_id=v.id) has_audio
                 FROM vocabulary v JOIN vocabulary_translations vt
                   ON vt.vocabulary_id=v.id AND vt.language_code=?
                 WHERE v.lesson_id=? ORDER BY v.sort_order
                 """, (rs, row) -> new VocabularyDto(rs.getLong("id"), fixUtf8(rs.getString("czech_text")),
                 rs.getString("pronunciation"), fixUtf8(rs.getString("czech_example")),
-                fixUtf8(rs.getString("primary_text")), fixUtf8(rs.getString("secondary_text"))),
+                fixUtf8(rs.getString("primary_text")), fixUtf8(rs.getString("secondary_text")),
+                rs.getBoolean("has_audio") ? "/api/curriculum/audio/" + rs.getLong("id") : null),
                 language, base.id());
         List<ExerciseDto> exercises = jdbc.query("""
-                SELECT e.id,e.exercise_type,e.sort_order,e.prompt_czech,e.answer_czech,e.options_json,
-                       et.prompt_text,et.feedback_text
+                SELECT e.id,e.exercise_type,e.sort_order,e.prompt_czech,e.options_json,e.config_json,
+                       et.prompt_text,et.options_json localized_options
                 FROM lesson_exercises e JOIN lesson_exercise_translations et
                   ON et.exercise_id=e.id AND et.language_code=?
                 WHERE e.lesson_id=? ORDER BY e.sort_order
-                """, (rs, row) -> new ExerciseDto(rs.getLong("id"), rs.getString("exercise_type"),
-                rs.getInt("sort_order"), fixUtf8(rs.getString("prompt_czech")),
-                fixUtf8(rs.getString("prompt_text")), fixUtf8(rs.getString("feedback_text")),
-                parseOptions(rs.getString("options_json"))), language, base.id());
+                """, (rs, row) -> {
+            String type = rs.getString("exercise_type");
+            String localized = fixUtf8(rs.getString("localized_options"));
+            String config = fixUtf8(rs.getString("config_json"));
+            List<String> options = List.of();
+            List<String> matchOptions = List.of();
+            if ("WORD_MATCHING".equals(type)) {
+                Map<String, String> pairs = matchingPairs(localized, config,
+                        fixUtf8(rs.getString("options_json")));
+                options = List.copyOf(pairs.keySet());
+                matchOptions = pairs.values().stream().sorted().toList();
+            } else {
+                options = parseOptions(localized != null ? localized
+                        : fixUtf8(rs.getString("options_json")));
+                if ("SENTENCE_ORDERING".equals(type) || "SENTENCE_CONSTRUCTION".equals(type)) {
+                    options = scrambled(options);
+                }
+            }
+            return new ExerciseDto(rs.getLong("id"), type, rs.getInt("sort_order"),
+                    fixUtf8(rs.getString("prompt_czech")), fixUtf8(rs.getString("prompt_text")),
+                    options, matchOptions, passage(config));
+        }, language, base.id());
         return new LessonDetail(base.id(), base.slug(), base.title(), base.objective(),
                 base.summary(), base.preview(), !hasAccess, base.estimatedMinutes(),
                 sections, vocabulary, exercises);
@@ -169,6 +189,10 @@ public class CurriculumService {
         List<Long> exerciseIds = jdbc.queryForList(
                 "SELECT id FROM lesson_exercises WHERE lesson_id=? ORDER BY sort_order",
                 Long.class, lessonId);
+        if (exerciseIds.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "This lesson has no exercises yet, so it cannot be completed.");
+        }
         for (Long exerciseId : exerciseIds) {
             Integer correctCount = jdbc.queryForObject("""
                     SELECT COUNT(*) FROM exercise_attempts
@@ -206,6 +230,7 @@ public class CurriculumService {
 
     @Transactional
     public ExerciseSubmissionResponse submitExercise(long exerciseId, String submittedAnswer,
+                                                      String requestedLanguage,
                                                       Authentication authentication) {
         requireAuthenticated(authentication);
         Long userId = userId(authentication.getName());
@@ -229,9 +254,23 @@ public class CurriculumService {
         boolean ignoreDiacritics = ((Boolean) exercise.get("ignore_diacritics"));
         int passThreshold = ((Number) exercise.get("pass_threshold")).intValue();
 
-        String language = jdbc.query("""
-                SELECT teaching_language FROM user_preferences WHERE user_id=?
-                """, rs -> rs.next() ? rs.getString("teaching_language") : "en", userId);
+        String language = "en".equals(requestedLanguage) || "hi".equals(requestedLanguage)
+                ? requestedLanguage : jdbc.query("""
+                        SELECT teaching_language FROM user_preferences WHERE user_id=?
+                        """, rs -> rs.next() ? rs.getString("teaching_language") : "en", userId);
+        Map<String, Object> localized = jdbc.query("""
+                SELECT options_json,expected_answers_json FROM lesson_exercise_translations
+                WHERE exercise_id=? AND language_code=?
+                """, rs -> {
+            Map<String, Object> row = new HashMap<>();
+            if (rs.next()) {
+                row.put("options", rs.getString("options_json"));
+                row.put("expected", rs.getString("expected_answers_json"));
+            }
+            return row;
+        }, exerciseId, language);
+        String localizedOptions = fixUtf8((String) localized.get("options"));
+        String localizedExpected = fixUtf8((String) localized.get("expected"));
         String feedback = jdbc.query("""
                 SELECT feedback_text FROM lesson_exercise_translations
                 WHERE exercise_id=? AND language_code=?
@@ -245,8 +284,18 @@ public class CurriculumService {
         }
         feedback = fixUtf8(feedback);
 
+        Map<String, String> pairs = "WORD_MATCHING".equals(type)
+                ? matchingPairs(localizedOptions, configJson, optionsJson) : Map.of();
+        if (localizedExpected != null) {
+            expectedJson = localizedExpected;
+            expected = parseOptions(localizedExpected).stream().findFirst().orElse(expected);
+        }
         ValidationResult result = validateExercise(type, submittedAnswer, expected,
-                optionsJson, expectedJson, configJson, ignoreDiacritics, passThreshold);
+                pairs, expectedJson, ignoreDiacritics, passThreshold);
+        String shownAnswer = "WORD_MATCHING".equals(type)
+                ? pairs.entrySet().stream().map(e -> e.getKey() + " → " + e.getValue())
+                        .collect(java.util.stream.Collectors.joining(", "))
+                : expected == null ? "" : expected;
         int mistakeCount = result.correct() ? 0 : 1;
         if (type.equals("WORD_MATCHING") && result.details() != null) {
             mistakeCount = ((Number) result.details().getOrDefault("mistakes", 1)).intValue();
@@ -280,7 +329,7 @@ public class CurriculumService {
                    is_correct,score_percent)
                 VALUES (?,?,?,?,?,?,?)
                 """, attemptId == null ? 0 : attemptId.longValue(), exerciseId, 0,
-                submittedAnswer, correctAnswerForDisplay(type, expected),
+                submittedAnswer, shownAnswer,
                 result.correct(), result.score());
 
         if (!result.correct()) {
@@ -289,7 +338,7 @@ public class CurriculumService {
                       (attempt_id,submitted_value,expected_value,mistake_type,explanation)
                     VALUES (?,?,?,?,?)
                     """, attemptId == null ? 0 : attemptId.longValue(),
-                    submittedAnswer, correctAnswerForDisplay(type, expected),
+                    submittedAnswer, shownAnswer,
                     type, feedback);
         }
         if (result.correct()) {
@@ -300,38 +349,18 @@ public class CurriculumService {
                 result.correct(), result.score(), mistakeCount,
                 result.correct() ? feedback : (feedback == null
                         ? "Try again. Check the explanation and diacritics." : feedback),
-                correctAnswerForDisplay(type, expected));
+                shownAnswer);
     }
 
     private ValidationResult validateExercise(String type, String submitted, String expected,
-                                               String optionsJson, String expectedJson,
-                                               String configJson, boolean ignoreDiacritics,
-                                               int passThreshold) {
+                                               Map<String, String> expectedMap, String expectedJson,
+                                               boolean ignoreDiacritics, int passThreshold) {
         if (submitted == null) {
             return new ValidationResult(false, 0, null);
         }
         try {
             switch (type) {
                 case "WORD_MATCHING" -> {
-                    Map<String, Object> expectedMap = new HashMap<>();
-                    if (configJson != null) {
-                        Map<String, Object> config = objectMapper.readValue(
-                                configJson, new TypeReference<Map<String, Object>>() {});
-                        Object pairs = config.get("pairs");
-                        if (pairs instanceof Map<?, ?> pairMap) {
-                            Map<String, Object> targetMap = expectedMap;
-                            pairMap.forEach((key, value) -> targetMap.put(
-                                    String.valueOf(key), value));
-                        }
-                    }
-                    if (expectedMap.isEmpty() && optionsJson != null) {
-                        try {
-                            expectedMap = objectMapper.readValue(
-                                    optionsJson, new TypeReference<Map<String, Object>>() {});
-                        } catch (Exception ignored) {
-                            // Fall through to no-pairs validation.
-                        }
-                    }
                     Map<String, Object> submittedMap;
                     try {
                         submittedMap = objectMapper.readValue(
@@ -340,10 +369,10 @@ public class CurriculumService {
                         submittedMap = Map.of();
                     }
                     int mistakes = 0;
-                    for (Map.Entry<String, Object> entry : expectedMap.entrySet()) {
+                    for (Map.Entry<String, String> entry : expectedMap.entrySet()) {
                         Object actual = submittedMap.get(entry.getKey());
                         if (actual == null || !normalize(String.valueOf(actual))
-                                .equals(normalize(String.valueOf(entry.getValue())))) {
+                                .equals(normalize(entry.getValue()))) {
                             mistakes++;
                         }
                     }
@@ -352,7 +381,8 @@ public class CurriculumService {
                             / expectedMap.size());
                     Map<String, Object> details = new HashMap<>();
                     details.put("mistakes", mistakes);
-                    return new ValidationResult(mistakes == 0, score, details);
+                    return new ValidationResult(!expectedMap.isEmpty() && mistakes == 0,
+                            score, details);
                 }
                 case "SENTENCE_ORDERING", "SENTENCE_CONSTRUCTION" -> {
                     List<String> submittedParts;
@@ -415,11 +445,49 @@ public class CurriculumService {
         }
     }
 
-    private static String correctAnswerForDisplay(String type, String expected) {
-        if (type == null) {
-            return expected;
+    private Map<String, String> matchingPairs(String localizedJson, String configJson,
+                                              String optionsJson) {
+        try {
+            com.fasterxml.jackson.databind.JsonNode node = null;
+            if (localizedJson != null) {
+                node = objectMapper.readTree(localizedJson);
+            }
+            if ((node == null || !node.isObject()) && configJson != null) {
+                node = objectMapper.readTree(configJson).get("pairs");
+            }
+            if ((node == null || !node.isObject()) && optionsJson != null) {
+                node = objectMapper.readTree(optionsJson);
+            }
+            Map<String, String> pairs = new java.util.TreeMap<>();
+            if (node != null && node.isObject()) {
+                node.fields().forEachRemaining(e -> pairs.put(e.getKey(), e.getValue().asText()));
+            }
+            return pairs;
+        } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
+            return Map.of();
         }
-        return expected == null ? "" : expected;
+    }
+
+    /** Alphabetical, so the stored (correct) word order never reaches the browser. */
+    static List<String> scrambled(List<String> words) {
+        List<String> result = new ArrayList<>(words);
+        java.util.Collections.sort(result);
+        if (result.size() > 1 && result.equals(words)) {
+            java.util.Collections.reverse(result);
+        }
+        return result;
+    }
+
+    private String passage(String configJson) {
+        if (configJson == null) {
+            return null;
+        }
+        try {
+            com.fasterxml.jackson.databind.JsonNode node = objectMapper.readTree(configJson).get("passage");
+            return node == null ? null : node.asText();
+        } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
+            return null;
+        }
     }
 
     public DashboardResponse dashboard(Authentication authentication) {
@@ -460,13 +528,36 @@ public class CurriculumService {
                 inProgress == null ? 0 : inProgress, xp == null ? 0 : xp, current, continueLessons);
     }
 
+    /** Admins may preview drafts; learners only ever see published lessons. */
+    public record AudioFile(String fileName, String contentType) {
+    }
+
+    /** A recording is as private as the lesson its word belongs to. */
+    public AudioFile audio(long vocabularyId, Authentication authentication) {
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT a.file_name,a.content_type,l.published,l.is_preview
+                FROM vocabulary_audio a JOIN vocabulary v ON v.id=a.vocabulary_id
+                JOIN lessons l ON l.id=v.lesson_id WHERE a.vocabulary_id=?
+                """, vocabularyId);
+        boolean allowed = !rows.isEmpty() && (isAdmin(authentication)
+                || Boolean.TRUE.equals(rows.getFirst().get("published"))
+                && (Boolean.TRUE.equals(rows.getFirst().get("is_preview")) || hasPremiumAccess(authentication)));
+        if (!allowed) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Recording not found.");
+        }
+        return new AudioFile((String) rows.getFirst().get("file_name"), (String) rows.getFirst().get("content_type"));
+    }
+
+    private static boolean isAdmin(Authentication authentication) {
+        return authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(authority -> authority.getAuthority().equals("ROLE_ADMIN"));
+    }
+
     private boolean hasPremiumAccess(Authentication authentication) {
         if (authentication == null || !authentication.isAuthenticated()) {
             return false;
         }
-        boolean admin = authentication.getAuthorities().stream()
-                .anyMatch(authority -> authority.getAuthority().equals("ROLE_ADMIN"));
-        if (admin) {
+        if (isAdmin(authentication)) {
             return true;
         }
         Long userId = jdbc.query("""
@@ -519,7 +610,8 @@ public class CurriculumService {
 
     private static String normalize(String value) {
         return java.text.Normalizer.normalize(value.trim().toLowerCase(Locale.ROOT),
-                java.text.Normalizer.Form.NFC);
+                java.text.Normalizer.Form.NFC)
+                .replaceAll("[.!?]+$", "").trim();
     }
 
     static String normalizeAnswer(String value, boolean ignoreDiacritics) {
@@ -555,18 +647,8 @@ public class CurriculumService {
             return List.of();
         }
         try {
-            try {
-                return objectMapper.readValue(json, new TypeReference<List<String>>() {});
-            } catch (Exception ignored) {
-                Map<String, Object> map = objectMapper.readValue(
-                        json, new TypeReference<Map<String, Object>>() {});
-                List<String> flattened = new ArrayList<>();
-                for (Map.Entry<String, Object> entry : map.entrySet()) {
-                    flattened.add(entry.getKey() + "|" + entry.getValue());
-                }
-                return flattened;
-            }
-        } catch (Exception exception) {
+            return objectMapper.readValue(json, new TypeReference<List<String>>() {});
+        } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
             return List.of();
         }
     }

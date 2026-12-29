@@ -352,7 +352,8 @@ class AuthFlowIntegrationTest {
         List<Map<String, Object>> exercises = jdbcTemplate.queryForList("""
                 SELECT id,exercise_type,answer_czech,options_json
                 FROM lesson_exercises
-                WHERE exercise_type IN (
+                WHERE lesson_id=(SELECT id FROM lessons WHERE slug='hello-and-polite-words')
+                  AND exercise_type IN (
                   'MULTIPLE_CHOICE','TRANSLATION','FILL_IN_THE_BLANKS','WORD_MATCHING',
                   'SENTENCE_ORDERING','LISTENING_COMPREHENSION','CORRECT_SPELLING',
                   'VOCABULARY_RECALL','GRAMMAR_CORRECTION','SENTENCE_CONSTRUCTION',
@@ -387,7 +388,8 @@ class AuthFlowIntegrationTest {
                 .andExpect(status().isUnauthorized());
 
         Long spellingId = (Long) jdbcTemplate.queryForObject(
-                "SELECT id FROM lesson_exercises WHERE exercise_type='CORRECT_SPELLING'",
+                "SELECT e.id FROM lesson_exercises e JOIN lessons l ON l.id=e.lesson_id "
+                        + "WHERE l.slug='hello-and-polite-words' AND e.exercise_type='CORRECT_SPELLING'",
                 Long.class);
         mockMvc.perform(post("/api/curriculum/exercises/" + spellingId + "/submit")
                         .cookie(session)

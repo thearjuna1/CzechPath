@@ -27,7 +27,12 @@ public class VoicePracticeService {
         this.jdbc = jdbc;
     }
 
-    public List<Prompt> prompts(Authentication authentication, String language, int limit) {
+    public List<Prompt> prompts(Authentication authentication, String language, int limit,
+                                String level) {
+        String cefr = level == null ? "" : level;
+        if (!cefr.isEmpty() && !cefr.matches("A0|A1|A2|B1|B2")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown level.");
+        }
         long userId = requireUser(authentication);
         if (limit < 1 || limit > 50) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Limit must be between 1 and 50.");
@@ -49,17 +54,17 @@ public class VoicePracticeService {
                   ON vt.vocabulary_id=v.id AND vt.language_code=?
                 JOIN lesson_translations lt
                   ON lt.lesson_id=l.id AND lt.language_code=?
-                WHERE l.is_preview=TRUE OR ?=TRUE OR EXISTS (
+                WHERE (l.is_preview=TRUE OR ?=TRUE OR EXISTS (
                     SELECT 1 FROM access_entitlements ae
                     WHERE ae.user_id=? AND ae.revoked_at IS NULL
-                )
+                )) AND (?='' OR c.cefr_code=?)
                 ORDER BY c.sort_order,u.sort_order,l.sort_order,v.sort_order
                 LIMIT ?
                 """, (rs, row) -> new Prompt(
                 rs.getLong("id"), fixUtf8(rs.getString("czech_text")),
                 rs.getString("pronunciation"), fixUtf8(rs.getString("czech_example")),
                 fixUtf8(rs.getString("primary_text")), fixUtf8(rs.getString("title"))),
-                teachingLanguage, teachingLanguage, premiumAccess, userId, limit);
+                teachingLanguage, teachingLanguage, premiumAccess, userId, cefr, cefr, limit);
     }
 
     public Stats stats(Authentication authentication) {

@@ -128,6 +128,11 @@ public class GamificationService {
         return 1;
     }
 
+    /** Share of all submitted attempts that were correct, 0-100. */
+    public static int calculateAccuracy(int correctAttempts, int totalAttempts) {
+        return totalAttempts <= 0 ? 0 : (int) Math.round(100.0 * correctAttempts / totalAttempts);
+    }
+
     public static int calculateLevel(int totalXp) {
         if (totalXp < 0) {
             return 1;
@@ -256,11 +261,12 @@ public class GamificationService {
                 "SELECT COUNT(DISTINCT exercise_id) FROM exercise_attempts "
                         + "WHERE user_id=? AND is_correct=TRUE",
                 Integer.class, userId);
-        Integer correct = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM exercise_attempts WHERE user_id=? AND is_correct=TRUE",
-                Integer.class, userId);
-        int accuracy = exercises == null || exercises == 0 ? 0
-                : (int) Math.round(100.0 * (correct == null ? 0 : correct) / exercises);
+        int accuracy = jdbc.query("""
+                SELECT COALESCE(SUM(is_correct),0) correct_count, COUNT(*) total_count
+                FROM exercise_attempts WHERE user_id=?
+                """, rs -> rs.next()
+                        ? calculateAccuracy(rs.getInt("correct_count"), rs.getInt("total_count")) : 0,
+                userId);
 
         List<CefrProgressDto> cefr = new ArrayList<>();
         for (String code : List.of("A0", "A1", "A2", "B1", "B2")) {
@@ -374,15 +380,28 @@ public class GamificationService {
                 """, userId, request.participate(), mode);
     }
 
+    private static final String NOTIFICATION_SELECT = """
+            SELECT n.id,n.notification_type,n.is_read,n.created_at,
+                   IF(p.teaching_language='hi' AND a.code IS NOT NULL, a.name_hi, n.title) title,
+                   IF(p.teaching_language='hi' AND a.code IS NOT NULL,
+                      CONCAT('आपने ', a.name_hi, ' हासिल किया।'), n.message) message
+            FROM notifications n
+            LEFT JOIN achievements a ON a.name=n.title AND n.notification_type='ACHIEVEMENT'
+            LEFT JOIN user_preferences p ON p.user_id=n.user_id
+            """;
+
+    private static NotificationDto notificationRow(java.sql.ResultSet rs)
+            throws java.sql.SQLException {
+        return new NotificationDto(rs.getLong("id"), rs.getString("notification_type"),
+                rs.getString("title"), rs.getString("message"), rs.getBoolean("is_read"),
+                rs.getTimestamp("created_at").toInstant().toString());
+    }
+
     public List<NotificationDto> notifications(Authentication authentication) {
         Long userId = requireUser(authentication);
-        return jdbc.query("""
-                SELECT id,notification_type,title,message,is_read,created_at
-                FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 50
-                """, (rs, row) -> new NotificationDto(rs.getLong("id"),
-                rs.getString("notification_type"), rs.getString("title"),
-                rs.getString("message"), rs.getBoolean("is_read"),
-                rs.getTimestamp("created_at").toInstant().toString()), userId);
+        return jdbc.query(NOTIFICATION_SELECT
+                        + " WHERE n.user_id=? ORDER BY n.created_at DESC LIMIT 50",
+                (rs, row) -> notificationRow(rs), userId);
     }
 
     @Transactional
@@ -392,14 +411,8 @@ public class GamificationService {
                 UPDATE notifications SET is_read=TRUE,read_at=?
                 WHERE id=? AND user_id=? AND is_read=FALSE
                 """, Timestamp.valueOf(LocalDateTime.now()), id, userId);
-        return jdbc.query("""
-                SELECT id,notification_type,title,message,is_read,created_at
-                FROM notifications WHERE id=? AND user_id=?
-                """, rs -> rs.next() ? new NotificationDto(rs.getLong("id"),
-                        rs.getString("notification_type"), rs.getString("title"),
-                        rs.getString("message"), rs.getBoolean("is_read"),
-                        rs.getTimestamp("created_at").toInstant().toString())
-                        : null, id, userId);
+        return jdbc.query(NOTIFICATION_SELECT + " WHERE n.id=? AND n.user_id=?",
+                rs -> rs.next() ? notificationRow(rs) : null, id, userId);
     }
 
     private Long requireUser(Authentication authentication) {

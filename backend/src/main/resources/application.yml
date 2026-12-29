@@ -51,9 +51,26 @@ server:
       timeout: 30m
 
 czechpath:
+  admin-email: ${CZECHPATH_ADMIN_EMAIL:}
   app-base-url: ${APP_BASE_URL:http://localhost:5173}
   mail-from: ${MAIL_FROM:no-reply@czechpath.local}
+  audio-storage-dir: ${AUDIO_STORAGE_DIR:data/audio}
   avatar-storage-dir: ${AVATAR_STORAGE_DIR:data/avatars}
+  # Payments stay off unless switched on here. Test keys only, unless allow-live is true.
+  payments:
+    enabled: ${CZECHPATH_PAYMENTS_ENABLED:false}
+    allow-live: ${CZECHPATH_PAYMENTS_ALLOW_LIVE:false}
+    razorpay:
+      key-id: ${RAZORPAY_KEY_ID:}
+      key-secret: ${RAZORPAY_KEY_SECRET:}
+      webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
+    dodo:
+      api-key: ${DODO_PAYMENTS_API_KEY:}
+      webhook-secret: ${DODO_PAYMENTS_WEBHOOK_KEY:}
+      product-id: ${DODO_PAYMENTS_PRODUCT_ID:}
+      base-url: ${DODO_PAYMENTS_BASE_URL:https://test.dodopayments.com}
   tutor:
     base-url: ${CZECHPATH_TUTOR_BASE_URL:http://localhost:11434}
     model: ${CZECHPATH_TUTOR_MODEL:}
+    daily-message-limit: ${CZECHPATH_TUTOR_DAILY_LIMIT:30}
+    monthly-message-limit: ${CZECHPATH_TUTOR_MONTHLY_LIMIT:3000}

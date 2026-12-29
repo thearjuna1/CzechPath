@@ -2,6 +2,9 @@ import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Navigate } from 'react-router-dom'
 import { apiRequest, useAuth } from './auth'
+import { useLanguage } from './i18n'
+import { SpeakButtons } from './audio'
+import { createCzechRecognition } from './voice'
 
 type Conversation = {
   id: number
@@ -9,7 +12,13 @@ type Conversation = {
   teachingLanguage: 'en' | 'hi'
   updatedAt: string
   version: number
+  scenario?: string
+  level?: string
 }
+
+type Scenario = { id: string; title: string; titleHi: string; minLevel: string }
+type Usage = { usedToday: number; dailyLimit: number; suggestedLevel: string }
+const levels = ['A0', 'A1', 'A2', 'B1', 'B2']
 
 type Message = {
   id: number
@@ -55,10 +64,19 @@ const copy = {
   },
 } as const
 
+/** Lines the tutor marks "CZ:" are read aloud; explanations are not. */
+function czechLines(content: string) {
+  return content.split('\n').filter((line) => line.startsWith('CZ:')).map((line) => line.slice(3).trim()).join(' ')
+}
+
 export default function TutorPage() {
   const { account, loading: accountLoading } = useAuth()
-  const language = account?.teachingLanguage ?? 'en'
+  const { language } = useLanguage()
   const text = copy[language]
+  const [scenarios, setScenarios] = useState<Scenario[]>([])
+  const [usage, setUsage] = useState<Usage | null>(null)
+  const [scenario, setScenario] = useState('free')
+  const [level, setLevel] = useState('')
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [conversationId, setConversationId] = useState<number | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
@@ -93,6 +111,13 @@ export default function TutorPage() {
   }, [account])
 
   useEffect(() => {
+    if (!account) return
+    // Optional extras: the chat still works if these cannot be loaded.
+    apiRequest<Scenario[]>('/api/tutor/scenarios').then((list) => setScenarios(Array.isArray(list) ? list : [])).catch(() => {})
+    apiRequest<Usage>('/api/tutor/usage').then(setUsage).catch(() => {})
+  }, [account])
+
+  useEffect(() => {
     if (conversationId === null) {
       setMessages([])
       return
@@ -106,6 +131,20 @@ export default function TutorPage() {
     return () => { active = false }
   }, [conversationId])
 
+  const chosenLevel = level || usage?.suggestedLevel || 'A0'
+  const current = conversations.find((item) => item.id === conversationId)
+
+  function dictate() {
+    const recognition = createCzechRecognition()
+    if (!recognition) {
+      setError(language === 'hi' ? 'इस ब्राउज़र में भाषण पहचान उपलब्ध नहीं है।' : 'Speech recognition is not available in this browser.')
+      return
+    }
+    recognition.onresult = (event) => setDraft(event.results[0]?.[0]?.transcript ?? '')
+    recognition.onerror = () => setError(language === 'hi' ? 'आवाज़ पहचानी नहीं जा सकी।' : 'Speech was not recognised.')
+    recognition.start()
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const message = draft.trim()
@@ -115,7 +154,8 @@ export default function TutorPage() {
     try {
       const response = await apiRequest<ChatResponse>('/api/tutor/chat', {
         method: 'POST',
-        body: JSON.stringify({ conversationId, message, teachingLanguage: language }),
+        body: JSON.stringify({ conversationId, message, teachingLanguage: language,
+          ...(conversationId === null ? { scenario, level: chosenLevel } : {}), }),
       })
       setConversationId(response.conversation.id)
       setMessages((current) => [...current, response.userMessage, response.assistantMessage])
@@ -125,6 +165,7 @@ export default function TutorPage() {
       setError(reason instanceof Error ? reason.message : 'The tutor could not answer right now.')
     } finally {
       setSending(false)
+      apiRequest<Usage>('/api/tutor/usage').then(setUsage).catch(() => {})
     }
   }
 
@@ -155,6 +196,27 @@ export default function TutorPage() {
 
     {error && <p role="alert" className="mt-5 rounded-2xl bg-rose-50 p-4 text-sm text-rose-700 dark:bg-rose-950/40 dark:text-rose-200">{error}</p>}
 
+    <div className="mt-5 flex flex-wrap items-end gap-3">
+      <label className="text-sm font-bold">{language === 'hi' ? 'रोल-प्ले' : 'Role-play'}
+        <select className="mt-1 block max-w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-slateink dark:border-white/10 dark:bg-slate-900 dark:text-white" disabled={conversationId !== null}
+          value={current?.scenario ?? scenario} onChange={(event) => setScenario(event.target.value)}>
+          {scenarios.map((item) => <option key={item.id} value={item.id} disabled={levels.indexOf(current?.level ?? chosenLevel) < levels.indexOf(item.minLevel)}>
+            {language === 'hi' ? item.titleHi : item.title} ({item.minLevel}+)</option>)}
+        </select>
+      </label>
+      <label className="text-sm font-bold">{language === 'hi' ? 'स्तर' : 'Level'}
+        <select className="mt-1 block rounded-xl border border-slate-200 bg-white px-3 py-2 text-slateink dark:border-white/10 dark:bg-slate-900 dark:text-white" disabled={conversationId !== null}
+          value={current?.level ?? chosenLevel} onChange={(event) => {
+            setLevel(event.target.value)
+            const picked = scenarios.find((item) => item.id === scenario)
+            if (picked && levels.indexOf(event.target.value) < levels.indexOf(picked.minLevel)) setScenario('free')
+          }}>
+          {levels.map((code) => <option key={code} value={code}>{code}</option>)}
+        </select>
+      </label>
+      {usage && <p className="text-sm text-slate-500">{language === 'hi' ? 'आज के संदेश' : 'Messages today'}: {usage.usedToday} / {usage.dailyLimit}</p>}
+    </div>
+
     <div className="mt-7 grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
       <aside className="rounded-3xl border border-slate-200 bg-white p-4 dark:border-white/10 dark:bg-white/5">
         <button className="button-primary w-full" onClick={() => { setConversationId(null); setMessages([]); setError('') }}>
@@ -177,6 +239,7 @@ export default function TutorPage() {
           {messages.map((message) => <article key={message.id} className={`max-w-[95%] whitespace-pre-wrap rounded-2xl p-4 sm:max-w-[85%] ${message.role === 'user' ? 'ml-auto bg-cobalt text-white' : 'bg-cream text-slateink dark:bg-white/10 dark:text-white'}`}>
             <p className="text-xs font-black uppercase tracking-wide opacity-70">{message.role === 'user' ? account.displayName : text.tutor}</p>
             <p className="mt-2 leading-7">{message.content}</p>
+            {message.role === 'assistant' && czechLines(message.content) && <SpeakButtons text={czechLines(message.content)} />}
           </article>)}
         </div>
         <form className="mt-5 space-y-3" onSubmit={(event) => void submit(event)}>
@@ -189,6 +252,7 @@ export default function TutorPage() {
             onChange={(event) => setDraft(event.target.value)}
             placeholder={text.input}
           />
+          <button type="button" className="button-secondary" onClick={dictate}>{language === 'hi' ? '🎙 चेक में बोलें' : '🎙 Speak in Czech'}</button>
           <div className="flex flex-wrap justify-between gap-3">
             {conversationId !== null && <button type="button" className="button-secondary" onClick={() => void deleteConversation()}>{text.delete}</button>}
             <button className="button-primary ml-auto" type="submit" disabled={sending || !draft.trim()}>

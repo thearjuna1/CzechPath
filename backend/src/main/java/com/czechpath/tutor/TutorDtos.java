@@ -13,10 +13,13 @@ public final class TutorDtos {
     public record ChatRequest(
             Long conversationId,
             @NotBlank @Size(max = 2000) String message,
-            @Pattern(regexp = "en|hi") String teachingLanguage) {
+            @Pattern(regexp = "en|hi") String teachingLanguage,
+            @Size(max = 32) String scenario,
+            @Pattern(regexp = "A0|A1|A2|B1|B2") String level) {
     }
 
-    public record Conversation(long id, String title, String teachingLanguage, Instant updatedAt, long version) {
+    public record Conversation(long id, String title, String teachingLanguage, Instant updatedAt, long version,
+                               String scenario, String level) {
     }
 
     public record Message(long id, String role, String content, Instant createdAt) {
@@ -26,6 +29,9 @@ public final class TutorDtos {
             Conversation conversation,
             Message userMessage,
             Message assistantMessage) {
+    }
+
+    public record Usage(int usedToday, int dailyLimit, String suggestedLevel) {
     }
 
     record OllamaMessage(String role, String content) {

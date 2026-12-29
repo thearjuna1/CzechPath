@@ -43,6 +43,8 @@ public final class FlashcardDtos {
             int newCards,
             int masteredCards,
             int reviewsToday,
-            int totalReviews) {
+            int totalReviews,
+            int difficultCards,
+            int forgottenCards) {
     }
 }

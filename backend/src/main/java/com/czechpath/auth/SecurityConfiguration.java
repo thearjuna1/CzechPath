@@ -72,6 +72,8 @@ public class SecurityConfiguration {
         csrfRepository.setCookiePath("/");
         http
                 .csrf(csrf -> csrf
+                        // Providers cannot hold a CSRF token; these requests are authenticated by signature.
+                        .ignoringRequestMatchers("/api/payments/webhooks/*")
                         .csrfTokenRepository(csrfRepository)
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
                 .securityContext(context -> context
@@ -82,12 +84,15 @@ public class SecurityConfiguration {
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers(HttpMethod.GET, "/api/public/**", "/api/auth/csrf",
                                 "/api/auth/me", "/api/curriculum/courses",
-                                "/api/curriculum/courses/**", "/api/curriculum/lessons/*",
+                                "/api/curriculum/courses/**", "/api/curriculum/lessons/*", "/api/curriculum/audio/*",
                                 "/actuator/health").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login",
                                 "/api/auth/verify-email", "/api/auth/verification/resend",
                                 "/api/auth/password-reset/request", "/api/auth/password-reset/complete")
                         .permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/payments/options").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/payments/webhooks/*").permitAll()
+                        .requestMatchers("/api/payments/checkout", "/api/payments/orders").authenticated()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/flashcards/**").authenticated()
                         .requestMatchers("/api/voice/**").authenticated()

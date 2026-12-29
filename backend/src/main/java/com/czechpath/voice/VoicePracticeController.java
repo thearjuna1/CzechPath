@@ -28,8 +28,9 @@ public class VoicePracticeController {
     public List<Prompt> prompts(
             @RequestParam(required = false) String language,
             @RequestParam(defaultValue = "50") int limit,
+            @RequestParam(required = false) String level,
             Authentication authentication) {
-        return service.prompts(authentication, language, limit);
+        return service.prompts(authentication, language, limit, level);
     }
 
     @GetMapping("/stats")

@@ -238,7 +238,7 @@ describe('CzechPath public pages', () => {
         avatarUrl: null,
       })
       if (path === '/api/auth/csrf') return jsonResponse({ token: 'csrf-test-token' })
-      if (path === '/api/flashcards/due?limit=50') return jsonResponse(reviewed ? [] : [card])
+      if (path === '/api/flashcards/due?limit=50&language=en') return jsonResponse(reviewed ? [] : [card])
       if (path === '/api/flashcards/stats') return jsonResponse({
         dueCards: 0, newCards: reviewed ? 0 : 1, masteredCards: 0,
         reviewsToday: reviewed ? 1 : 0, totalReviews: reviewed ? 1 : 0,
@@ -286,7 +286,7 @@ describe('CzechPath public pages', () => {
         avatarUrl: null,
       })
       if (path === '/api/auth/csrf') return jsonResponse({ token: 'csrf-test-token' })
-      if (path === '/api/voice/prompts?limit=50') return jsonResponse([{
+      if (path === '/api/voice/prompts?limit=50&language=hi') return jsonResponse([{
         vocabularyId: 31,
         czechText: 'Děkuji',
         pronunciation: 'DYEH-koo-yee',
@@ -397,8 +397,75 @@ describe('CzechPath public pages', () => {
     await user.type(screen.getByLabelText('Password'), 'CzechPath!safe123')
     await user.click(screen.getByRole('button', { name: 'Sign in' }))
 
-    expect(await screen.findByRole('heading', { name: 'Your learner profile' })).toBeInTheDocument()
-    expect(screen.getByText(/learner@example\.test · Verified/)).toBeInTheDocument()
-    expect(screen.getByDisplayValue('हिन्दी')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'आपकी विद्यार्थी प्रोफ़ाइल' })).toBeInTheDocument()
+    expect(screen.getByText(/learner@example\.test · सत्यापित/)).toBeInTheDocument()
+    expect(screen.getAllByDisplayValue('हिन्दी').length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('keeps the header language on course pages', async () => {
+    const seen: string[] = []
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      seen.push(String(input))
+      if (String(input) === '/api/auth/me') return jsonResponse({ message: 'Authentication required.' }, 401)
+      return jsonResponse([])
+    })
+    localStorage.setItem('czechpath-language', 'hi')
+    renderApp('/courses')
+
+    expect(await screen.findByRole('heading', { name: 'कोर्स सूची' })).toBeInTheDocument()
+    expect(seen).toContain('/api/curriculum/courses?language=hi')
+    localStorage.removeItem('czechpath-language')
+  })
+
+  it('builds word matching from separate word and meaning lists', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input) === '/api/auth/me') return jsonResponse({ message: 'Authentication required.' }, 401)
+      return jsonResponse({
+        id: 1, slug: 'x', title: 'Matching', objective: 'o', summary: 's', preview: true,
+        premiumLocked: false, estimatedMinutes: 5, sections: [], vocabulary: [],
+        exercises: [{ id: 1, exerciseType: 'WORD_MATCHING', sortOrder: 1, promptCzech: '', promptText: 'Match',
+          options: ['Ahoj', 'Prosím'], matchOptions: ['Hello', 'Please'] }],
+      })
+    })
+    renderApp('/lessons/x')
+
+    expect(await screen.findByRole('combobox', { name: 'Ahoj' })).toHaveTextContent('Please')
+    expect(screen.getByRole('combobox', { name: 'Prosím' })).toHaveTextContent('Hello')
+  })
+
+  it('does not offer completion for a lesson with no exercises', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input) === '/api/auth/me') return jsonResponse({ message: 'Authentication required.' }, 401)
+      return jsonResponse({
+        id: 2, slug: 'y', title: 'Empty', objective: 'o', summary: 's', preview: true,
+        premiumLocked: false, estimatedMinutes: 5, sections: [], vocabulary: [], exercises: [],
+      })
+    })
+    renderApp('/lessons/y')
+
+    expect(await screen.findByText(/cannot be completed yet/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Complete lesson' })).not.toBeInTheDocument()
+  })
+})
+
+describe('browser voice controls', () => {
+  it('plays Czech at the chosen speed and says so when recording is unsupported', async () => {
+    const spoken: { rate: number; text: string }[] = []
+    const voice = { name: 'Vlasta', lang: 'cs-CZ', voiceURI: 'v' }
+    vi.stubGlobal('speechSynthesis', { getVoices: () => [voice], speak: (u: { rate: number; text: string }) => spoken.push(u), cancel: () => {}, addEventListener: () => {}, removeEventListener: () => {} })
+    vi.stubGlobal('SpeechSynthesisUtterance', class { rate = 1; lang = ''; voice = null; constructor(public text: string) {} })
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input) === '/api/auth/me') return jsonResponse({ message: 'Authentication required.' }, 401)
+      return jsonResponse({ id: 3, slug: 's', title: 'Speak', objective: 'o', summary: 's', preview: true,
+        premiumLocked: false, estimatedMinutes: 5, sections: [], vocabulary: [],
+        exercises: [{ id: 1, exerciseType: 'SPEAKING', sortOrder: 1, promptCzech: 'Dobrý den', promptText: 'Say it', options: [] }] })
+    })
+    const user = userEvent.setup()
+    renderApp('/lessons/s')
+
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Speed' }), '0.5')
+    await user.click(screen.getByRole('button', { name: /Play \/ repeat/ }))
+    expect(spoken[0]).toMatchObject({ text: 'Dobrý den', rate: 0.5 })
+    expect(screen.getByText('This browser does not support recording.')).toBeInTheDocument()
   })
 })

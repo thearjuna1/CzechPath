@@ -6,7 +6,7 @@
 
 ## Phase 1 foundation
 
-Phase 1 provides a React/TypeScript public landing page and pricing page, theme and teaching-language previews, a Spring Boot public API, and a small Flyway foundation migration for roles, CEFR levels, and pricing. Tables are added by later phase migrations when needed. Pricing is a one-time lifetime price of ₹499 INR in India and 200 CZK everywhere else. Checkout is intentionally not enabled; seeded prices do not grant access or prove a payment.
+Phase 1 provides a React/TypeScript public landing page and pricing page, theme and teaching-language previews, a Spring Boot public API, and a small Flyway foundation migration for roles, CEFR levels, and pricing. Tables are added by later phase migrations when needed. Pricing is a one-time lifetime price of ₹499 INR in India and 200 CZK everywhere else. Checkout is off by default (see Payments); seeded prices do not grant access or prove a payment.
 
 ## Phase 2 account access
 
@@ -18,7 +18,7 @@ Set `APP_BASE_URL` to the frontend origin used in verification/reset links. In l
 
 Phase 3 provides database-backed A0-B2 course catalogue and learning paths, units, real starter Czech lessons, English/Hindi translations, vocabulary, lesson sections, small lesson exercises, free-preview lessons, premium access checks and persisted lesson completion/XP progress.
 
-The live preview lesson is explicitly free. Other starter lessons are premium because no lifetime entitlement or payment integration is active in this phase. Test entitlement data must only come from an explicit server-side source after payment verification in later phases; the frontend never grants access.
+The live preview lesson is explicitly free. Other starter lessons are premium until a learner has lifetime access. Test entitlement data must only come from an explicit server-side source after payment verification in later phases; the frontend never grants access.
 
 ## Phase 4 exercise engine
 
@@ -47,6 +47,28 @@ Flashcards reuse published vocabulary and persist each learner's SM-2 schedule a
 The tutor is wired to a locally hosted Ollama-compatible `/api/chat` endpoint. Set `CZECHPATH_TUTOR_BASE_URL` and `CZECHPATH_TUTOR_MODEL` in the backend environment; the model setting is required and no model or external AI service is installed or activated by CzechPath. Conversations and messages are stored per account in MySQL and can be deleted. If the local model is not configured or available, the API reports an explicit service-unavailable error rather than returning scripted tutor text.
 
 When the backend runs directly on the same host as Ollama, the default endpoint is `http://localhost:11434`. If the backend runs in a container, configure a reachable local host address such as `http://host.docker.internal:11434` only when the host service is intentionally accessible from that container.
+
+## Curriculum
+
+Twenty-five starter lessons (five per level, A0 to B2) with English and Hindi support. This is a starter curriculum, not a complete course for each level, and the Czech and Hindi text has not been reviewed by native speakers.
+
+## Voice and tutor limits
+
+Voices, speech recognition and recording depend on the browser and the operating system; a Czech voice may need to be installed. Recordings stay in the browser and are not uploaded. The tutor offers role-play scenarios and CEFR levels, limited to 30 messages a day and 3000 a month (`CZECHPATH_TUTOR_DAILY_LIMIT`, `CZECHPATH_TUTOR_MONTHLY_LIMIT`).
+
+## Admin dashboard
+
+Register and verify an account, set `CZECHPATH_ADMIN_EMAIL` to its email, restart the backend, then sign in again and open `/admin`. Admins can edit levels, courses, units and lessons, upload pronunciation recordings (stored in `AUDIO_STORAGE_DIR`, played in the lesson view), view learning statistics, edit prices, grant or remove lifetime access, and see payment records and the activity log. Removing access removes it from every source, including purchases, but does not refund anything.
+
+## End-to-end test
+
+`tools/e2e/run.py` drives the real app in a browser. CI runs it on every push with a temporary database and mail catcher.
+
+## Payments
+
+Off by default. `.env.example` lists the settings. Razorpay handles the India region and Dodo Payments all others. Access is granted or revoked only by signed provider webhooks. Live keys are refused unless `CZECHPATH_PAYMENTS_ALLOW_LIVE=true`; live payments carry provider fees. The integration has been tested only against local stand-ins, so run a full test-mode purchase and refund with each provider before going live.
+
+Known limits: learners choose their own pricing region; the Dodo price is the one set on the product in its dashboard; several partial Dodo refunds adding up to the full amount do not revoke access automatically.
 
 ## Requirements
 
@@ -112,8 +134,8 @@ The MySQL endpoint must remain private to the application network and use certif
 
 ## GitHub preparation
 
-The workspace has no Git repository or remote. A secret-free GitHub Actions CI workflow is provided under `.github/workflows`; it runs backend integration tests against a temporary MySQL service and frontend tests/builds. A public deployment workflow is intentionally not present until a private repository, authorized OCI host, and reviewed deployment credentials exist.
+A secret-free GitHub Actions CI workflow is provided under `.github/workflows`; it runs backend integration tests against a temporary MySQL service and frontend tests/builds. A public deployment workflow is intentionally not present until an authorized OCI host, and reviewed deployment credentials exist.
 
-## Phase boundaries and external services
+## External services
 
-Payment checkout is not enabled and no payment or AI response is simulated. The AI tutor only calls the explicitly configured local model endpoint; no external AI provider is enabled. Azure Speech, OpenAI, Cloudflare R2, Resend, Razorpay, and Dodo are optional integrations that may incur usage, storage, email, or transaction fees; do not configure or enable them without approval. Their credentials are blank in `.env.example`.
+No payment or AI response is simulated. The tutor only calls the configured local model endpoint. Speech uses browser features; no Azure Speech or OpenAI API is used. Razorpay and Dodo stay disabled without your own keys.

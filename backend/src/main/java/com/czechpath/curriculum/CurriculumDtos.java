@@ -22,11 +22,12 @@ record SectionDto(long id, String sectionType, int sortOrder, String title, Stri
 }
 
 record VocabularyDto(long id, String czechText, String pronunciation, String czechExample,
-                     String primaryText, String secondaryText) {
+                     String primaryText, String secondaryText, String audioUrl) {
 }
 
 record ExerciseDto(long id, String exerciseType, int sortOrder, String promptCzech,
-                   String promptText, String feedbackText, List<String> options) {
+                   String promptText, List<String> options, List<String> matchOptions,
+                   String passage) {
 }
 
 record ExerciseAttemptHistory(long attemptId, long exerciseId, String exerciseType,
