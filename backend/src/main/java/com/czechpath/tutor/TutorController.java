@@ -27,6 +27,16 @@ public class TutorController {
         this.service = service;
     }
 
+    @GetMapping("/scenarios")
+    public List<TutorScenarios.Scenario> scenarios() {
+        return TutorScenarios.ALL;
+    }
+
+    @GetMapping("/usage")
+    public TutorDtos.Usage usage(Authentication authentication) {
+        return service.usage(authentication);
+    }
+
     @GetMapping("/conversations")
     public List<Conversation> conversations(Authentication authentication) {
         return service.conversations(authentication);

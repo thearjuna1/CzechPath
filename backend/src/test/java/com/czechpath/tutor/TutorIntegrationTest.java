@@ -63,6 +63,32 @@ class TutorIntegrationTest {
     }
 
     @Test
+    void scenarioLevelAndDailyLimitAreEnforcedOnTheServer() throws Exception {
+        String email = "tutor-limit-" + UUID.randomUUID() + "@example.test";
+        createdEmails.add(email);
+        Cookie session = registerVerifyAndLogin(email);
+        when(tutorClient.reply(anyList())).thenReturn("CZ: Dobrý den.");
+
+        mockMvc.perform(post("/api/tutor/chat").cookie(session).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"Ahoj\",\"scenario\":\"interview\",\"level\":\"A0\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/tutor/chat").cookie(session).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"Ahoj\",\"scenario\":\"cafe\",\"level\":\"A1\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.conversation.scenario").value("cafe"))
+                .andExpect(jsonPath("$.conversation.level").value("A1"));
+        long userId = users.findByEmailIgnoreCase(email).orElseThrow().getId();
+        jdbc.update("UPDATE tutor_usage SET message_count=30 WHERE user_id=?", userId);
+        mockMvc.perform(post("/api/tutor/chat").cookie(session).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"message\":\"Ahoj\"}"))
+                .andExpect(status().isTooManyRequests());
+        mockMvc.perform(get("/api/tutor/usage").cookie(session))
+                .andExpect(jsonPath("$.usedToday").value(30));
+    }
+
+    @Test
     void chatPersistsPrivateMessagesAndAllowsDeletion() throws Exception {
         String email = "tutor-" + UUID.randomUUID() + "@example.test";
         createdEmails.add(email);

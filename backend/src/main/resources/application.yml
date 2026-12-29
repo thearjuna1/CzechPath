@@ -57,3 +57,5 @@ czechpath:
   tutor:
     base-url: ${CZECHPATH_TUTOR_BASE_URL:http://localhost:11434}
     model: ${CZECHPATH_TUTOR_MODEL:}
+    daily-message-limit: ${CZECHPATH_TUTOR_DAILY_LIMIT:30}
+    monthly-message-limit: ${CZECHPATH_TUTOR_MONTHLY_LIMIT:3000}
