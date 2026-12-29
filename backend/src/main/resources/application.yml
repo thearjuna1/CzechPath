@@ -51,6 +51,7 @@ server:
       timeout: 30m
 
 czechpath:
+  admin-email: ${CZECHPATH_ADMIN_EMAIL:}
   app-base-url: ${APP_BASE_URL:http://localhost:5173}
   mail-from: ${MAIL_FROM:no-reply@czechpath.local}
   avatar-storage-dir: ${AVATAR_STORAGE_DIR:data/avatars}

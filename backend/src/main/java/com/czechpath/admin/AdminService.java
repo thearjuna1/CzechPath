@@ -1,0 +1,357 @@
+package com.czechpath.admin;
+
+import com.czechpath.admin.AdminDtos.ExerciseInput;
+import com.czechpath.admin.AdminDtos.LessonUpdate;
+import com.czechpath.admin.AdminDtos.NewLesson;
+import com.czechpath.admin.AdminDtos.PriceInput;
+import com.czechpath.admin.AdminDtos.SectionInput;
+import com.czechpath.admin.AdminDtos.WordInput;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.sql.PreparedStatement;
+import java.sql.Statement;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+public class AdminService {
+    /** Types whose answer is edited as text. The others keep their structured answers. */
+    private static final Set<String> CHOICE_TYPES =
+            Set.of("MULTIPLE_CHOICE", "FILL_IN_THE_BLANKS", "LISTENING_COMPREHENSION");
+    private static final Set<String> TEXT_TYPES =
+            Set.of("TRANSLATION", "WRITING", "SPEAKING", "CORRECT_SPELLING", "GRAMMAR_CORRECTION");
+    private static final Set<String> ORDER_TYPES = Set.of("SENTENCE_ORDERING", "SENTENCE_CONSTRUCTION");
+
+    private final JdbcTemplate jdbc;
+    private final ObjectMapper json;
+
+    public AdminService(JdbcTemplate jdbc, ObjectMapper json) {
+        this.jdbc = jdbc;
+        this.json = json;
+    }
+
+    public Map<String, Object> overview() {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("stats", jdbc.queryForMap("""
+                SELECT (SELECT COUNT(*) FROM users) users,
+                       (SELECT COUNT(DISTINCT user_id) FROM access_entitlements WHERE revoked_at IS NULL) premium,
+                       (SELECT COUNT(*) FROM lessons WHERE published=TRUE) publishedLessons,
+                       (SELECT COUNT(*) FROM exercise_attempts) exerciseAttempts,
+                       (SELECT COUNT(*) FROM lesson_progress WHERE status='COMPLETED') lessonsCompleted
+                """));
+        result.put("courses", jdbc.queryForList("SELECT id,slug,cefr_code level FROM courses ORDER BY sort_order"));
+        result.put("lessons", jdbc.queryForList("""
+                SELECT l.id,l.slug,c.cefr_code level,t.title,l.published,l.is_preview preview
+                FROM lessons l JOIN units u ON u.id=l.unit_id JOIN courses c ON c.id=u.course_id
+                LEFT JOIN lesson_translations t ON t.lesson_id=l.id AND t.language_code='en'
+                ORDER BY c.sort_order,u.sort_order,l.sort_order
+                """));
+        result.put("pricing", jdbc.queryForList("""
+                SELECT region_code region,currency,amount_minor amountMinor,display_amount displayAmount,active
+                FROM regional_pricing ORDER BY region_code
+                """));
+        result.put("users", jdbc.queryForList("""
+                SELECT u.id,u.email,u.display_name name,u.email_verified verified,
+                  EXISTS(SELECT 1 FROM access_entitlements a WHERE a.user_id=u.id AND a.revoked_at IS NULL) lifetime
+                FROM users u ORDER BY u.id DESC LIMIT 100
+                """));
+        result.put("audit", jdbc.queryForList("""
+                SELECT admin_email admin,action,target,created_at at FROM admin_audit_log ORDER BY id DESC LIMIT 50
+                """));
+        return result;
+    }
+
+    public Map<String, Object> lesson(long id) {
+        Map<String, Object> lesson = new LinkedHashMap<>(one("""
+                SELECT id,slug,published,is_preview preview,estimated_minutes estimatedMinutes
+                FROM lessons WHERE id=?
+                """, id));
+        for (String language : List.of("en", "hi")) {
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT title,objective FROM lesson_translations WHERE lesson_id=? AND language_code=?", id, language);
+            lesson.put(language, rows.isEmpty() ? Map.of("title", "", "objective", "") : rows.getFirst());
+        }
+        lesson.put("sections", jdbc.queryForList("""
+                SELECT s.id,e.title titleEn,e.body bodyEn,h.title titleHi,h.body bodyHi
+                FROM lesson_sections s
+                LEFT JOIN lesson_section_translations e ON e.section_id=s.id AND e.language_code='en'
+                LEFT JOIN lesson_section_translations h ON h.section_id=s.id AND h.language_code='hi'
+                WHERE s.lesson_id=? ORDER BY s.sort_order
+                """, id));
+        lesson.put("vocabulary", jdbc.queryForList("""
+                SELECT v.id,v.czech_text czech,v.pronunciation,v.czech_example example,e.primary_text en,h.primary_text hi
+                FROM vocabulary v
+                LEFT JOIN vocabulary_translations e ON e.vocabulary_id=v.id AND e.language_code='en'
+                LEFT JOIN vocabulary_translations h ON h.vocabulary_id=v.id AND h.language_code='hi'
+                WHERE v.lesson_id=? ORDER BY v.sort_order
+                """, id));
+        List<Map<String, Object>> exercises = jdbc.queryForList("""
+                SELECT x.id,x.exercise_type type,x.prompt_czech promptCzech,x.answer_czech answer,
+                       x.expected_answers_json answers,x.options_json choices,
+                       e.prompt_text promptEn,e.feedback_text feedbackEn,h.prompt_text promptHi,h.feedback_text feedbackHi
+                FROM lesson_exercises x
+                LEFT JOIN lesson_exercise_translations e ON e.exercise_id=x.id AND e.language_code='en'
+                LEFT JOIN lesson_exercise_translations h ON h.exercise_id=x.id AND h.language_code='hi'
+                WHERE x.lesson_id=? ORDER BY x.sort_order
+                """, id);
+        for (Map<String, Object> exercise : exercises) {
+            List<String> answers = strings(exercise.get("answers"));
+            exercise.put("answers", answers.isEmpty() ? List.of(String.valueOf(exercise.get("answer"))) : answers);
+            exercise.put("choices", strings(exercise.get("choices")));
+        }
+        lesson.put("exercises", exercises);
+        return lesson;
+    }
+
+    @Transactional
+    public long createLesson(NewLesson input) {
+        if (count("SELECT COUNT(*) FROM lessons WHERE slug=?", input.slug()) > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "A lesson with this address already exists.");
+        }
+        List<Long> units = jdbc.queryForList(
+                "SELECT id FROM units WHERE course_id=? ORDER BY sort_order LIMIT 1", Long.class, input.courseId());
+        if (units.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "That course has no unit.");
+        }
+        long unit = units.getFirst();
+        int order = count("SELECT COALESCE(MAX(sort_order),-1)+1 FROM lessons WHERE unit_id=?", unit);
+        long id = insert("INSERT INTO lessons (unit_id,slug,sort_order,published) VALUES (?,?,?,FALSE)",
+                unit, input.slug(), order);
+        saveText(id, "en", input.en());
+        saveText(id, "hi", input.hi());
+        audit("CREATE_LESSON", input.slug());
+        return id;
+    }
+
+    @Transactional
+    public void updateLesson(long id, LessonUpdate input) {
+        one("SELECT id FROM lessons WHERE id=?", id);
+        if (input.published() && count("SELECT COUNT(*) FROM lesson_exercises WHERE lesson_id=?", id) == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Add at least one exercise before publishing.");
+        }
+        jdbc.update("UPDATE lessons SET published=?,is_preview=?,estimated_minutes=? WHERE id=?",
+                input.published(), input.preview(), input.estimatedMinutes(), id);
+        saveText(id, "en", input.en());
+        saveText(id, "hi", input.hi());
+        audit("UPDATE_LESSON", "lesson " + id + (input.published() ? " (published)" : " (draft)"));
+    }
+
+    @Transactional
+    public void saveSection(long lessonId, Long sectionId, SectionInput input) {
+        long id;
+        if (sectionId == null) {
+            one("SELECT id FROM lessons WHERE id=?", lessonId);
+            int order = count("SELECT COALESCE(MAX(sort_order),-1)+1 FROM lesson_sections WHERE lesson_id=?", lessonId);
+            id = insert("INSERT INTO lesson_sections (lesson_id,section_type,sort_order) VALUES (?,'GRAMMAR',?)",
+                    lessonId, order);
+        } else {
+            child("lesson_sections", lessonId, sectionId);
+            id = sectionId;
+        }
+        String sql = """
+                INSERT INTO lesson_section_translations (section_id,language_code,title,body) VALUES (?,?,?,?)
+                ON DUPLICATE KEY UPDATE title=VALUES(title),body=VALUES(body)
+                """;
+        jdbc.update(sql, id, "en", input.titleEn(), input.bodyEn());
+        jdbc.update(sql, id, "hi", input.titleHi(), input.bodyHi());
+        audit("SAVE_SECTION", "section " + id);
+    }
+
+    @Transactional
+    public void saveWord(long lessonId, Long wordId, WordInput input) {
+        long id;
+        if (wordId == null) {
+            one("SELECT id FROM lessons WHERE id=?", lessonId);
+            int order = count("SELECT COALESCE(MAX(sort_order),-1)+1 FROM vocabulary WHERE lesson_id=?", lessonId);
+            id = insert("INSERT INTO vocabulary (lesson_id,czech_text,pronunciation,czech_example,sort_order) "
+                    + "VALUES (?,?,?,?,?)", lessonId, input.czech(), input.pronunciation(), input.example(), order);
+        } else {
+            child("vocabulary", lessonId, wordId);
+            id = wordId;
+            jdbc.update("UPDATE vocabulary SET czech_text=?,pronunciation=?,czech_example=? WHERE id=?",
+                    input.czech(), input.pronunciation(), input.example(), id);
+        }
+        String sql = """
+                INSERT INTO vocabulary_translations (vocabulary_id,language_code,primary_text) VALUES (?,?,?)
+                ON DUPLICATE KEY UPDATE primary_text=VALUES(primary_text)
+                """;
+        jdbc.update(sql, id, "en", input.en());
+        jdbc.update(sql, id, "hi", input.hi());
+        audit("SAVE_WORD", input.czech());
+    }
+
+    @Transactional
+    public void saveExercise(long lessonId, Long exerciseId, ExerciseInput input) {
+        String type = input.type();
+        boolean editable = CHOICE_TYPES.contains(type) || TEXT_TYPES.contains(type) || ORDER_TYPES.contains(type);
+        if (exerciseId != null) {
+            child("lesson_exercises", lessonId, exerciseId);
+            type = jdbc.queryForObject("SELECT exercise_type FROM lesson_exercises WHERE id=?", String.class, exerciseId);
+            editable = CHOICE_TYPES.contains(type) || TEXT_TYPES.contains(type) || ORDER_TYPES.contains(type);
+        } else if (!editable) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This exercise type cannot be created here.");
+        }
+        if (editable) {
+            if (input.answers().isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter at least one correct answer.");
+            }
+            if (CHOICE_TYPES.contains(type) && !input.choices().contains(input.answers().getFirst())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The choices must include the correct answer.");
+            }
+        }
+        List<String> choices = ORDER_TYPES.contains(type) && input.choices().isEmpty() && !input.answers().isEmpty()
+                ? List.of(input.answers().getFirst().split(" ")) : input.choices();
+        long id;
+        if (exerciseId == null) {
+            one("SELECT id FROM lessons WHERE id=?", lessonId);
+            int order = count("SELECT COALESCE(MAX(sort_order),-1)+1 FROM lesson_exercises WHERE lesson_id=?", lessonId);
+            id = insert("INSERT INTO lesson_exercises (lesson_id,exercise_type,sort_order,prompt_czech,answer_czech,"
+                            + "expected_answers_json,options_json,ignore_diacritics) VALUES (?,?,?,?,?,?,?,?)",
+                    lessonId, type, order, input.promptCzech(), input.answers().getFirst(), write(input.answers()),
+                    write(choices), "SPEAKING".equals(type));
+        } else {
+            id = exerciseId;
+            if (editable) {
+                jdbc.update("UPDATE lesson_exercises SET prompt_czech=?,answer_czech=?,expected_answers_json=?,"
+                                + "options_json=? WHERE id=?", input.promptCzech(), input.answers().getFirst(),
+                        write(input.answers()), write(choices), id);
+            } else {
+                jdbc.update("UPDATE lesson_exercises SET prompt_czech=? WHERE id=?", input.promptCzech(), id);
+            }
+        }
+        String sql = """
+                INSERT INTO lesson_exercise_translations (exercise_id,language_code,prompt_text,feedback_text)
+                VALUES (?,?,?,?)
+                ON DUPLICATE KEY UPDATE prompt_text=VALUES(prompt_text),feedback_text=VALUES(feedback_text)
+                """;
+        jdbc.update(sql, id, "en", input.promptEn(), input.feedbackEn());
+        jdbc.update(sql, id, "hi", input.promptHi(), input.feedbackHi());
+        audit("SAVE_EXERCISE", type + " " + id);
+    }
+
+    @Transactional
+    public void delete(String table, long lessonId, long id) {
+        child(table, lessonId, id);
+        if ("lesson_exercises".equals(table)
+                && count("SELECT COUNT(*) FROM exercise_answer_attempts WHERE exercise_id=?", id) > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Learners already have progress on this item, so it cannot be deleted. Edit it instead.");
+        }
+        try {
+            jdbc.update("DELETE FROM " + table + " WHERE id=?", id);
+        } catch (DataIntegrityViolationException exception) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Learners already have progress on this item, so it cannot be deleted. Edit it instead.");
+        }
+        if ("lesson_exercises".equals(table)
+                && count("SELECT COUNT(*) FROM lesson_exercises WHERE lesson_id=?", lessonId) == 0) {
+            jdbc.update("UPDATE lessons SET published=FALSE WHERE id=?", lessonId);
+        }
+        audit("DELETE", table + " " + id);
+    }
+
+    @Transactional
+    public void updatePrice(String region, PriceInput input) {
+        one("SELECT region_code FROM regional_pricing WHERE region_code=?", region);
+        jdbc.update("UPDATE regional_pricing SET amount_minor=?,display_amount=?,active=? WHERE region_code=?",
+                input.amountMinor(), input.displayAmount(), input.active(), region);
+        audit("UPDATE_PRICE", region + " " + input.amountMinor());
+    }
+
+    /** Manual grants are separate from purchases; removing access revokes every source. */
+    @Transactional
+    public void setAccess(long userId, boolean lifetime) {
+        one("SELECT id FROM users WHERE id=?", userId);
+        Timestamp now = Timestamp.valueOf(LocalDateTime.now(ZoneOffset.UTC));
+        if (lifetime) {
+            jdbc.update("""
+                    INSERT INTO access_entitlements (user_id,entitlement_type,granted_at,source)
+                    VALUES (?,'LIFETIME',?,'ADMIN')
+                    ON DUPLICATE KEY UPDATE revoked_at=NULL,granted_at=VALUES(granted_at)
+                    """, userId, now);
+        } else {
+            jdbc.update("UPDATE access_entitlements SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL", now, userId);
+        }
+        audit(lifetime ? "GRANT_ACCESS" : "REVOKE_ACCESS", "user " + userId);
+    }
+
+    private void saveText(long lessonId, String language, AdminDtos.LessonText text) {
+        jdbc.update("""
+                INSERT INTO lesson_translations (lesson_id,language_code,title,objective) VALUES (?,?,?,?)
+                ON DUPLICATE KEY UPDATE title=VALUES(title),objective=VALUES(objective)
+                """, lessonId, language, text.title(), text.objective());
+    }
+
+    private void audit(String action, String target) {
+        jdbc.update("INSERT INTO admin_audit_log (admin_email,action,target,created_at) VALUES (?,?,?,?)",
+                SecurityContextHolder.getContext().getAuthentication().getName(), action,
+                target.length() > 160 ? target.substring(0, 160) : target,
+                Timestamp.valueOf(LocalDateTime.now(ZoneOffset.UTC)));
+    }
+
+    private void child(String table, long lessonId, long id) {
+        one("SELECT id FROM " + table + " WHERE id=? AND lesson_id=?", id, lessonId);
+    }
+
+    private Map<String, Object> one(String sql, Object... args) {
+        List<Map<String, Object>> rows = jdbc.queryForList(sql, args);
+        if (rows.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Not found.");
+        }
+        return rows.getFirst();
+    }
+
+    private int count(String sql, Object... args) {
+        Integer value = jdbc.queryForObject(sql, Integer.class, args);
+        return value == null ? 0 : value;
+    }
+
+    private long insert(String sql, Object... args) {
+        GeneratedKeyHolder keys = new GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            PreparedStatement statement = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
+            for (int i = 0; i < args.length; i++) {
+                statement.setObject(i + 1, args[i]);
+            }
+            return statement;
+        }, keys);
+        return keys.getKey().longValue();
+    }
+
+    private String write(List<String> values) {
+        try {
+            return json.writeValueAsString(values);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    /** Stored lists only; word-matching objects are left to the lesson author tools. */
+    private List<String> strings(Object stored) {
+        if (stored == null) {
+            return List.of();
+        }
+        try {
+            var node = json.readTree(stored.toString());
+            if (!node.isArray()) {
+                return List.of();
+            }
+            return java.util.stream.StreamSupport.stream(node.spliterator(), false).map(n -> n.asText()).toList();
+        } catch (JsonProcessingException exception) {
+            return List.of();
+        }
+    }
+}

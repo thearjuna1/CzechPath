@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowRight, BookOpen, Check, Globe2, Menu, Moon, Sun, X } from 'lucide-react'
-import { AuthProvider, useAuth } from './auth'
+import { apiRequest, AuthProvider, useAuth } from './auth'
 import FlashcardsPage from './FlashcardsPage'
 import VoicePracticePage from './VoicePracticePage'
 import TutorPage from './TutorPage'
+import AdminPage from './AdminPage'
 import { LanguageProvider, useLanguage } from './i18n'
 import { Recorder, SpeakButtons } from './audio'
 
@@ -52,6 +53,7 @@ function AppContent() {
         <Route path="/flashcards" element={<FlashcardsPage />} />
         <Route path="/voice" element={<VoicePracticePage />} />
         <Route path="/tutor" element={<TutorPage />} />
+        <Route path="/admin" element={<AdminPage />} />
         <Route path="/courses" element={<CourseCatalogue />} />
         <Route path="/courses/:slug" element={<LearningPath />} />
         <Route path="/lessons/:slug" element={<LessonPlayer />} />
@@ -77,6 +79,16 @@ function Header({ language, setLanguage, dark, setDark }: {
   const [menuOpen, setMenuOpen] = useState(false)
   const [logoutError, setLogoutError] = useState('')
   const { account, logout } = useAuth()
+  const [admin, setAdmin] = useState(false)
+  const accountId = account?.id
+  useEffect(() => {
+    setAdmin(false)
+    if (accountId === undefined) return
+    // Only decides whether to show the link; the server enforces the role on every admin request.
+    apiRequest<{ access?: string }>('/api/admin/access')
+      .then((result) => setAdmin(result?.access === 'ROLE_ADMIN'))
+      .catch(() => {})
+  }, [accountId])
   const handleLogout = async () => {
     setLogoutError('')
     try {
@@ -111,6 +123,7 @@ function Header({ language, setLanguage, dark, setDark }: {
           <NavLink to="/flashcards" className="nav-link">{t("Flashcards")}</NavLink>
           <NavLink to="/voice" className="nav-link">{t("Voice practice")}</NavLink>
           <NavLink to="/tutor" className="nav-link">{t("Czech tutor")}</NavLink>
+          {admin && <NavLink to="/admin" className="nav-link">Admin</NavLink>}
           <NavLink to="/profile" className="nav-link max-w-36 truncate">{account.displayName}</NavLink>
           <button className="button-secondary !px-4 !py-2.5" onClick={() => void handleLogout()}>{t("Sign out")}</button>
         </> : <>
@@ -137,6 +150,7 @@ function Header({ language, setLanguage, dark, setDark }: {
         <LanguageSelect language={language} onChange={setLanguage} />
         {account ? <>
           <NavLink onClick={() => setMenuOpen(false)} to="/profile" className="nav-link">{t("Profile")}</NavLink>
+          {admin && <NavLink onClick={() => setMenuOpen(false)} to="/admin" className="nav-link">Admin</NavLink>}
           <NavLink onClick={() => setMenuOpen(false)} to="/flashcards" className="nav-link">{t("Flashcards")}</NavLink>
           <NavLink onClick={() => setMenuOpen(false)} to="/voice" className="nav-link">{t("Voice practice")}</NavLink>
           <NavLink onClick={() => setMenuOpen(false)} to="/tutor" className="nav-link">{t("Czech tutor")}</NavLink>

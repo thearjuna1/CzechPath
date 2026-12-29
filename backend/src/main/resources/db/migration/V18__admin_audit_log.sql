@@ -1,0 +1,7 @@
+CREATE TABLE admin_audit_log (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    admin_email VARCHAR(254) NOT NULL,
+    action VARCHAR(64) NOT NULL,
+    target VARCHAR(160) NOT NULL,
+    created_at DATETIME(6) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -101,12 +101,12 @@ public class CurriculumService {
                        lt.title,lt.objective,lt.summary
                 FROM lessons l JOIN lesson_translations lt
                   ON lt.lesson_id=l.id AND lt.language_code=?
-                WHERE l.slug=? AND l.published=TRUE
+                WHERE l.slug=? AND (l.published=TRUE OR ?)
                 """, (rs, row) -> new LessonDetail(
                 rs.getLong("id"), rs.getString("slug"), fixUtf8(rs.getString("title")),
                 fixUtf8(rs.getString("objective")), fixUtf8(rs.getString("summary")),
                 rs.getBoolean("is_preview"), false, rs.getInt("estimated_minutes"),
-                List.of(), List.of(), List.of()), language, slug);
+                List.of(), List.of(), List.of()), language, slug, isAdmin(authentication));
         if (list.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "This lesson was not found.");
         }
@@ -526,13 +526,17 @@ public class CurriculumService {
                 inProgress == null ? 0 : inProgress, xp == null ? 0 : xp, current, continueLessons);
     }
 
+    /** Admins may preview drafts; learners only ever see published lessons. */
+    private static boolean isAdmin(Authentication authentication) {
+        return authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(authority -> authority.getAuthority().equals("ROLE_ADMIN"));
+    }
+
     private boolean hasPremiumAccess(Authentication authentication) {
         if (authentication == null || !authentication.isAuthenticated()) {
             return false;
         }
-        boolean admin = authentication.getAuthorities().stream()
-                .anyMatch(authority -> authority.getAuthority().equals("ROLE_ADMIN"));
-        if (admin) {
+        if (isAdmin(authentication)) {
             return true;
         }
         Long userId = jdbc.query("""
