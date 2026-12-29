@@ -39,7 +39,9 @@ public final class AdminDtos {
     public record ExerciseInput(@NotBlank String type, @NotNull @Size(max = 500) String promptCzech,
                                 @NotNull List<@NotBlank String> answers, @NotNull List<@NotBlank String> choices,
                                 @NotBlank @Size(max = 500) String promptEn, @Size(max = 1000) String feedbackEn,
-                                @NotBlank @Size(max = 500) String promptHi, @Size(max = 1000) String feedbackHi) {
+                                @NotBlank @Size(max = 500) String promptHi, @Size(max = 1000) String feedbackHi,
+                                List<@NotBlank String> choicesEn, List<@NotBlank String> answersEn,
+                                List<@NotBlank String> choicesHi, List<@NotBlank String> answersHi) {
     }
 
     public record PriceInput(@Positive long amountMinor, @NotBlank @Size(max = 32) String displayAmount,

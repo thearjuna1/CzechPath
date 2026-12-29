@@ -62,7 +62,7 @@ function AppContent() {
       </Routes>
       <footer className="border-t border-slate-200/80 dark:border-white/10">
         <div className="mx-auto flex max-w-7xl flex-col gap-3 px-5 py-8 text-sm text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-8">
-          <span>© {new Date().getFullYear()} CzechPath. Your journey to Czech fluency.</span>
+          <span>© {new Date().getFullYear()} CzechPath. {t("Your journey to Czech fluency.")}</span>
           <span>{t("CzechPath is a learning platform, not an official government CEFR certificate provider.")}</span>
         </div>
       </footer>

@@ -130,6 +130,10 @@ export default function AdminPage() {
     { name: 'promptCzech', label: tx('Czech prompt', 'चेक प्रश्न'), optional: true },
     { name: 'answers', label: tx('Correct answers, one per line (main answer first)', 'सही उत्तर, हर पंक्ति में एक (मुख्य पहले)'), list: true },
     { name: 'choices', label: tx('Choices, one per line (multiple choice only)', 'विकल्प, हर पंक्ति में एक'), list: true },
+    { name: 'choicesEn', label: tx('English learners: different choices (optional)', 'अंग्रेज़ी शिक्षार्थी: अलग विकल्प (वैकल्पिक)'), list: true },
+    { name: 'answersEn', label: tx('English learners: different answers (optional)', 'अंग्रेज़ी शिक्षार्थी: अलग उत्तर (वैकल्पिक)'), list: true },
+    { name: 'choicesHi', label: tx('Hindi learners: different choices (optional)', 'हिन्दी शिक्षार्थी: अलग विकल्प (वैकल्पिक)'), list: true },
+    { name: 'answersHi', label: tx('Hindi learners: different answers (optional)', 'हिन्दी शिक्षार्थी: अलग उत्तर (वैकल्पिक)'), list: true },
     { name: 'feedbackEn', label: 'Feedback (English)', optional: true }, { name: 'feedbackHi', label: 'टिप्पणी (हिन्दी)', optional: true }]
 
   return <main className="mx-auto max-w-6xl px-5 py-10 sm:px-8">

@@ -59,6 +59,18 @@ class AdminIntegrationTest {
                     .contentType(MediaType.APPLICATION_JSON).content(publish)).andExpect(status().isOk());
             mvc.perform(get("/api/admin/lessons/" + id).with(admin))
                     .andExpect(jsonPath("$.exercises[0].answers[0]").value("Ahoj"));
+
+            // A language-specific answer is stored and shown back, so editing it has an effect.
+            long exercise = jdbc.queryForObject("SELECT id FROM lesson_exercises WHERE lesson_id=?", Long.class, id);
+            mvc.perform(put("/api/admin/lessons/" + id + "/exercises/" + exercise).with(admin).with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"type":"TRANSLATION","promptCzech":"","answers":["Ahoj"],"choices":[],
+                                     "promptEn":"Say hi","promptHi":"नमस्ते कहें","answersHi":["Čau"]}
+                                    """))
+                    .andExpect(status().isOk());
+            mvc.perform(get("/api/admin/lessons/" + id).with(admin))
+                    .andExpect(jsonPath("$.exercises[0].answersHi[0]").value("Čau"));
         } finally {
             jdbc.update("DELETE FROM lessons WHERE slug='admin-test-draft'");
         }

@@ -162,4 +162,5 @@ export const hindi: Record<string, string> = {
   "Buy from India": "भारत से खरीदें",
   "Buy from another country": "अन्य देश से खरीदें",
   "One-time payment. Access unlocks only after the payment provider confirms it.": "एक बार का भुगतान। प्रदाता की पुष्टि के बाद ही पहुँच खुलती है।",
+  "Your journey to Czech fluency.": "चेक भाषा में प्रवाह तक आपका सफ़र।",
 }

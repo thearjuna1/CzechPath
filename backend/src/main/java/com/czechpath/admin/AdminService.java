@@ -105,7 +105,9 @@ public class AdminService {
         List<Map<String, Object>> exercises = jdbc.queryForList("""
                 SELECT x.id,x.exercise_type type,x.prompt_czech promptCzech,x.answer_czech answer,
                        x.expected_answers_json answers,x.options_json choices,
-                       e.prompt_text promptEn,e.feedback_text feedbackEn,h.prompt_text promptHi,h.feedback_text feedbackHi
+                       e.prompt_text promptEn,e.feedback_text feedbackEn,h.prompt_text promptHi,h.feedback_text feedbackHi,
+                       e.options_json choicesEn,e.expected_answers_json answersEn,
+                       h.options_json choicesHi,h.expected_answers_json answersHi
                 FROM lesson_exercises x
                 LEFT JOIN lesson_exercise_translations e ON e.exercise_id=x.id AND e.language_code='en'
                 LEFT JOIN lesson_exercise_translations h ON h.exercise_id=x.id AND h.language_code='hi'
@@ -114,7 +116,9 @@ public class AdminService {
         for (Map<String, Object> exercise : exercises) {
             List<String> answers = strings(exercise.get("answers"));
             exercise.put("answers", answers.isEmpty() ? List.of(String.valueOf(exercise.get("answer"))) : answers);
-            exercise.put("choices", strings(exercise.get("choices")));
+            for (String key : List.of("choices", "choicesEn", "answersEn", "choicesHi", "answersHi")) {
+                exercise.put(key, strings(exercise.get(key)));
+            }
         }
         lesson.put("exercises", exercises);
         return lesson;
@@ -243,6 +247,11 @@ public class AdminService {
                 """;
         jdbc.update(sql, id, "en", input.promptEn(), input.feedbackEn());
         jdbc.update(sql, id, "hi", input.promptHi(), input.feedbackHi());
+        // Per-language choices override the shared ones for learners, so they must be editable too.
+        if (editable) {
+            saveOverrides(id, type, "en", input.choicesEn(), input.answersEn(), choices, input.answers());
+            saveOverrides(id, type, "hi", input.choicesHi(), input.answersHi(), choices, input.answers());
+        }
         audit("SAVE_EXERCISE", type + " " + id);
     }
 
@@ -290,6 +299,21 @@ public class AdminService {
             jdbc.update("UPDATE access_entitlements SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL", now, userId);
         }
         audit(lifetime ? "GRANT_ACCESS" : "REVOKE_ACCESS", "user " + userId);
+    }
+
+    private void saveOverrides(long exerciseId, String type, String language, List<String> choices,
+                               List<String> answers, List<String> sharedChoices, List<String> sharedAnswers) {
+        boolean noChoices = choices == null || choices.isEmpty();
+        boolean noAnswers = answers == null || answers.isEmpty();
+        List<String> shownChoices = noChoices ? sharedChoices : choices;
+        String accepted = (noAnswers ? sharedAnswers : answers).getFirst();
+        if (CHOICE_TYPES.contains(type) && !shownChoices.contains(accepted)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "The " + language + " choices must include its correct answer.");
+        }
+        jdbc.update("UPDATE lesson_exercise_translations SET options_json=?,expected_answers_json=? "
+                        + "WHERE exercise_id=? AND language_code=?",
+                noChoices ? null : write(choices), noAnswers ? null : write(answers), exerciseId, language);
     }
 
     private void saveText(long lessonId, String language, AdminDtos.LessonText text) {
