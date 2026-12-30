@@ -173,8 +173,9 @@ public class PaymentService {
             if ("REFUNDED".equals(current) || "PAID".equals(current)) {
                 return "ALREADY_" + current;
             }
-            jdbc.update("UPDATE payment_orders SET status='PAID',provider_payment_id=?,updated_at=? WHERE id=?",
-                    event.providerPaymentId(), now(), orderId);
+            jdbc.update("UPDATE payment_orders SET status='PAID',provider_payment_id=?,charged_minor=?,updated_at=? "
+                            + "WHERE id=?",
+                    event.providerPaymentId(), event.chargedMinor(), now(), orderId);
             jdbc.update("""
                     INSERT INTO access_entitlements (user_id,entitlement_type,granted_at,source)
                     VALUES (?,'LIFETIME',?,?)
@@ -182,8 +183,17 @@ public class PaymentService {
                     """, userId, now(), provider);
             return "GRANTED";
         }
+        // Several partial refunds that add up to the whole charge count as a full refund.
         if (!event.fullRefund()) {
-            return "PARTIAL_REFUND";
+            Long charged = (Long) order.get("charged_minor");
+            if (event.refundedPartMinor() == null || charged == null) {
+                return "PARTIAL_REFUND";
+            }
+            long refunded = ((Number) order.get("refunded_minor")).longValue() + event.refundedPartMinor();
+            jdbc.update("UPDATE payment_orders SET refunded_minor=?,updated_at=? WHERE id=?", refunded, now(), orderId);
+            if (refunded < charged) {
+                return "PARTIAL_REFUND";
+            }
         }
         jdbc.update("UPDATE payment_orders SET status='REFUNDED',provider_payment_id=?,updated_at=? WHERE id=?",
                 event.providerPaymentId(), now(), orderId);

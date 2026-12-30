@@ -98,7 +98,6 @@ describe('CzechPath public pages', () => {
 
     await user.click(screen.getByRole('button', { name: 'C1' }))
     expect(screen.getByRole('heading', { name: 'C1: Advanced' })).toBeInTheDocument()
-    expect(screen.getByText(/not yet reviewed by a native Czech speaker/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Browse courses' })).toHaveAttribute('href', '/courses')
     await user.click(screen.getByRole('button', { name: 'B1' }))
     expect(screen.getByRole('link', { name: 'Browse courses' })).toHaveAttribute('href', '/courses')

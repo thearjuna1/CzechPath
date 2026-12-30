@@ -3,17 +3,17 @@
 Needs a running backend, the `mysql` client (MYSQL_HOST, MYSQL_PWD) and the `bcrypt` package.
 It creates one verified test account in that database, so point it at a test database only.
 """
-import http.cookiejar
 import json
 import os
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 
 import bcrypt
 
-BASE = os.environ.get("BASE_URL", "http://localhost:8080")
+BASE = os.environ.get("BASE_URL", "http://127.0.0.1:8080")
 EMAIL, PASSWORD = "tutor-check@example.test", "Tutor-check-passw0rd!"
 
 CASES = [
@@ -37,16 +37,27 @@ def main():
     digest = bcrypt.hashpw(PASSWORD.encode(), bcrypt.gensalt(12, prefix=b"2a")).decode()
     sql("INSERT INTO users (email,password_hash,display_name,email_verified,enabled,created_at,updated_at) "
         f"VALUES ('{EMAIL}','{digest}','Tutor Check',1,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))")
-    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    cookies = {}
+
+    def send(path, data=None, headers=None):
+        headers = dict(headers or {})
+        headers["Cookie"] = "; ".join(f"{name}={value}" for name, value in cookies.items())
+        try:
+            response = urllib.request.urlopen(urllib.request.Request(BASE + path, data, headers), timeout=600)
+        except urllib.error.HTTPError as error:
+            raise RuntimeError(f"{path}: {error.code} {error.read().decode(errors='replace')[:200]}") from error
+        with response:
+            for header in response.headers.get_all("Set-Cookie") or []:
+                name, _, value = header.split(";")[0].partition("=")
+                cookies[name] = value
+            return json.load(response)
 
     def call(path, body=None):
-        headers = {}
-        data = None
-        if body is not None:
-            token = json.load(opener.open(BASE + "/api/auth/csrf"))["token"]
-            headers = {"Content-Type": "application/json", "X-XSRF-TOKEN": token}
-            data = json.dumps(body).encode()
-        return json.load(opener.open(urllib.request.Request(BASE + path, data, headers), timeout=600))
+        if body is None:
+            return send(path)
+        token = send("/api/auth/csrf")["token"]
+        headers = {"Content-Type": "application/json", "X-XSRF-TOKEN": token}
+        return send(path, json.dumps(body).encode(), headers)
 
     call("/api/auth/login", {"email": EMAIL, "password": PASSWORD})
     failures = 0

@@ -6,6 +6,7 @@ import { retitle, useLearning, useTarget, withQuery } from './learning'
 import { createRecognition } from './voice'
 import { Recorder, SpeakButtons } from './audio'
 import type { SpeechRecognizer } from './voice'
+import { closestTranscript, compareWords } from './compare'
 
 type Prompt = {
   vocabularyId: number
@@ -89,7 +90,7 @@ const words = {
 
 export default function VoicePracticePage() {
   const { account, loading: accountLoading } = useAuth()
-  const { language } = useLanguage()
+  const { language, t } = useLanguage()
   const { query } = useLearning()
   const { target, about, dir } = useTarget()
   const text = retitle(words[language], about)
@@ -180,8 +181,7 @@ export default function VoicePracticePage() {
     recognition.current?.stop()
     recognition.current = nextRecognition
     nextRecognition.onresult = (event) => {
-      const heard = event.results[0]?.[0]?.transcript ?? ''
-      setTranscript(heard)
+      setTranscript(closestTranscript(event.results[0], prompt?.czechText ?? ''))
       setRecording(false)
     }
     nextRecognition.onerror = (event) => {
@@ -299,7 +299,11 @@ export default function VoicePracticePage() {
       <Recorder key={`rec-${prompt.vocabularyId}`} />
       {feedback && <div role="status" className={`mt-4 rounded-2xl p-4 text-sm ${feedback.textMatch ? 'bg-emerald/10 text-emerald-800 dark:text-emerald-200' : 'bg-amber/10 text-amber-900 dark:text-amber-100'}`}>
         <p className="font-black">{feedback.textMatch ? text.matched : text.notMatched}</p>
-        {!feedback.textMatch && <p className="mt-1"><strong>{text.correctAnswer}:</strong> <span lang={target.code} dir={dir}>{feedback.correctText}</span></p>}
+        {!feedback.textMatch && <>
+          <p className="mt-1"><strong>{text.correctAnswer}:</strong> <span lang={target.code} dir={dir}>{compareWords(feedback.correctText, transcript).map((word, position) =>
+            word.matched ? <span key={position}>{word.text} </span> : <mark key={position} className="rounded bg-amber/40 px-1 font-bold text-inherit">{word.text} </mark>)}</span></p>
+          <p className="mt-1 text-xs">{t('Not quite matching words are marked.')}</p>
+        </>}
         <p className="mt-2 text-xs">{feedback.matchingAttempts} / {feedback.totalAttempts}</p>
       </div>}
       {(!listening || feedback) && prompt.pronunciation && <p className="mt-4 text-sm text-slate-500">{prompt.pronunciation}</p>}

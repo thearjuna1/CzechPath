@@ -44,6 +44,54 @@ class PaymentIntegrationTest {
         registry.add("czechpath.payments.razorpay.webhook-secret", () -> SECRET);
         registry.add("czechpath.payments.razorpay.base-url",
                 () -> "http://127.0.0.1:" + PROVIDER.getAddress().getPort());
+        registry.add("czechpath.payments.dodo.api-key", () -> "dodo_test_fake");
+        registry.add("czechpath.payments.dodo.webhook-secret", () -> "whsec_" + DODO_KEY);
+        registry.add("czechpath.payments.dodo.product-id", () -> "prod_1");
+        registry.add("czechpath.payments.dodo.base-url",
+                () -> "http://127.0.0.1:" + PROVIDER.getAddress().getPort());
+    }
+
+    private static final String DODO_KEY = java.util.Base64.getEncoder()
+            .encodeToString("dodo-test-webhook-key".getBytes(StandardCharsets.UTF_8));
+
+    @Test
+    void partialDodoRefundsRevokeAccessOnceTheyCoverTheWholeCharge() throws Exception {
+        String email = "intl-buyer@example.test";
+        jdbc.update("INSERT INTO users (email,password_hash,display_name,email_verified,enabled,created_at,updated_at) "
+                + "VALUES (?,'x','Buyer',TRUE,TRUE,NOW(6),NOW(6))", email);
+        long userId = jdbc.queryForObject("SELECT id FROM users WHERE email=?", Long.class, email);
+        try {
+            String region = jdbc.queryForObject(
+                    "SELECT region_code FROM regional_pricing WHERE active=TRUE AND region_code<>'IN' LIMIT 1", String.class);
+            jdbc.update("INSERT INTO payment_orders (user_id,provider,region_code,currency,amount_minor,status,"
+                    + "idempotency_key,created_at,updated_at) VALUES (?,'DODO',?,'USD',900,'PENDING','dodo-key-000000001',"
+                    + "NOW(6),NOW(6))", userId, region);
+            long order = jdbc.queryForObject("SELECT id FROM payment_orders WHERE user_id=?", Long.class, userId);
+            dodo("msg_1", "{\"type\":\"payment.succeeded\",\"data\":{\"payment_id\":\"pay_d\",\"total_amount\":1000,"
+                    + "\"product_cart\":[{\"product_id\":\"prod_1\"}],\"metadata\":{\"czechpath_order\":\"" + order
+                    + "\"}}}").andExpect(jsonPath("$.outcome").value("GRANTED"));
+            String part = "{\"type\":\"refund.succeeded\",\"data\":{\"payment_id\":\"pay_d\",\"is_partial\":true,"
+                    + "\"amount\":500}}";
+            dodo("msg_2", part).andExpect(jsonPath("$.outcome").value("PARTIAL_REFUND"));
+            dodo("msg_2", part).andExpect(jsonPath("$.outcome").value("DUPLICATE"));
+            assertThat(access(userId)).isEqualTo(1);
+            dodo("msg_3", part).andExpect(jsonPath("$.outcome").value("REVOKED"));
+            assertThat(access(userId)).isZero();
+        } finally {
+            jdbc.update("DELETE FROM payment_events");
+            jdbc.update("DELETE FROM payment_orders WHERE user_id=?", userId);
+            jdbc.update("DELETE FROM users WHERE id=?", userId);
+        }
+    }
+
+    private org.springframework.test.web.servlet.ResultActions dodo(String id, String body) throws Exception {
+        String timestamp = Long.toString(java.time.Instant.now().getEpochSecond());
+        String signature = "v1," + java.util.Base64.getEncoder().encodeToString(Signatures.hmacSha256(
+                java.util.Base64.getDecoder().decode(DODO_KEY),
+                (id + "." + timestamp + "." + body).getBytes(StandardCharsets.UTF_8)));
+        return mvc.perform(post("/api/payments/webhooks/dodo").contentType(MediaType.APPLICATION_JSON)
+                .header("webhook-id", id).header("webhook-timestamp", timestamp)
+                .header("webhook-signature", signature).content(body));
     }
 
     @AfterAll

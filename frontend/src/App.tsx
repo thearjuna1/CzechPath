@@ -1,3 +1,5 @@
+import { apiRequest } from './auth'
+import { PolicyLinks, PolicyPage, policyPaths } from './policies'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -53,6 +55,7 @@ function AppContent() {
         <Routes>
           <Route path="/" element={<Landing />} />
           <Route path="/pricing" element={<PricingPage />} />
+          {policyPaths.map((path) => <Route key={path} path={path} element={<PolicyPage />} />)}
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/verify-email" element={<VerifyEmailPage />} />
@@ -80,12 +83,45 @@ function AppContent() {
             <Link className="nav-link" to="/courses">{t("Course catalogue")}</Link>
             <Link className="nav-link" to="/pricing">{t("Lifetime pricing")}</Link>
             <a className="nav-link" href="/#how">{t("About learning here")}</a>
+            <PolicyLinks />
           </nav>
           <p className="max-w-xs">© {new Date().getFullYear()} CzechPath. {t("CzechPath is a learning platform, not an official government CEFR certificate provider.")}</p>
         </div>
       </footer>
     </div>
   )
+}
+
+function DeleteAccount() {
+  const { t } = useLanguage()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function remove(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const password = String(new FormData(event.currentTarget).get('password'))
+    setBusy(true)
+    setError('')
+    try {
+      await apiRequest('/api/users/me/delete', { method: 'POST', body: JSON.stringify({ password }) })
+      window.location.assign('/')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not delete your account.')
+      setBusy(false)
+    }
+  }
+
+  return <details className="mt-8 border-t border-slate-200 pt-4 dark:border-white/10">
+    <summary className="cursor-pointer text-sm font-bold text-rose-700 dark:text-rose-300">{t('Delete my account')}</summary>
+    <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{t('This erases your profile, progress and tutor chats, and ends lifetime access. It cannot be undone. Payment records are kept without your name or email.')}</p>
+    <form className="mt-3 space-y-3" onSubmit={remove}>
+      <label className="block text-sm font-bold">{t('Enter your password to confirm')}
+        <input className={inputClass} type="password" name="password" autoComplete="current-password" required />
+      </label>
+      {error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
+      <button className="button-secondary w-full" disabled={busy}>{t('Delete my account permanently')}</button>
+    </form>
+  </details>
 }
 
 function PricingPage() {
@@ -460,6 +496,7 @@ function ProfilePage() {
       <FormMessage error={error} success={success} />
       <button className="button-primary w-full" type="submit" disabled={busy}>{busy ? 'Saving…' : t("Save profile")}</button>
     </form>
+    <DeleteAccount />
   </AuthPanel>
 }
 
