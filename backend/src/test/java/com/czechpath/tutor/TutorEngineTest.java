@@ -23,7 +23,7 @@ class TutorEngineTest {
     private final TutorEngine engine = new TutorEngine(client);
 
     private static final String WRONG = """
-            {"asks_about_language":false,"has_error":true,"corrected":"Chci jedno mléko.",
+            {"has_error":true,"corrected":"Chci jedno mléko.",
              "explanation":"Mléko is neuter."}""";
     private static final String GOOD = """
             {"line":"Dobře. Chcete chleba?","translation":"Fine. Do you want bread?"}""";
@@ -52,7 +52,7 @@ class TutorEngineTest {
     @Test
     void ignoresACorrectionThatChangesOnlyPunctuation() {
         modelSays("""
-                {"asks_about_language":false,"has_error":true,"corrected":"Ahoj!","explanation":"x"}""", GOOD);
+                {"has_error":true,"corrected":"Ahoj!","explanation":"x"}""", GOOD);
         assertFalse(engine.answer(turn("en", "A0", "ahoj")).contains("Correction"));
     }
 
@@ -68,6 +68,15 @@ class TutorEngineTest {
     void failsInsteadOfShowingAPartialAnswer() {
         modelSays(WRONG, null, null, null);
         assertThrows(ResponseStatusException.class, () -> engine.answer(turn("en", "A0", "Chci jeden mléko.")));
+    }
+
+    @Test
+    void decidesOnTheServerWhatIsAQuestionAboutTheLanguage() {
+        assertTrue(TutorEngine.asksAboutLanguage("What does 'děkuji' mean?"));
+        assertTrue(TutorEngine.asksAboutLanguage("'nádraží' का क्या मतलब है?"));
+        assertTrue(TutorEngine.asksAboutLanguage("Co znamená 'nádraží'?"));
+        assertFalse(TutorEngine.asksAboutLanguage("Promiňte, kde je nádraží?"));
+        assertFalse(TutorEngine.asksAboutLanguage("Jsem z Indie."));
     }
 
     @Test

@@ -78,12 +78,13 @@ public final class TutorScenarios {
                 "Mám jeden sestra." -> has_error true, corrected "Mám jednu sestru."
                 "Včera já byl v kino." -> has_error true, corrected "Včera jsem byl v kině."
                 "Kolik to stojí?" -> has_error false
+                "Dal bych si polévku." -> has_error false
                 """;
         return """
                 You are a strict %s proofreader. You receive one message from a learner.
-                asks_about_language: true if the learner asks a question about words, grammar or meaning.
                 has_error: true only if the message is written in %s and has a mistake in grammar,
-                word form, word choice or spelling. A correct sentence must get false.
+                word form, word choice or spelling. A correct sentence must get false. Never rephrase
+                for style: polite conditionals (with bych) and other ways of saying the same are correct.
                 corrected: the whole message rewritten correctly, changing as little as possible.
                 explanation: one or two short sentences in %s saying what was wrong and why.
                 If has_error is false, leave corrected and explanation empty.

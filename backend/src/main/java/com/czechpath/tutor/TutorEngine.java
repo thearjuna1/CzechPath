@@ -37,18 +37,21 @@ public class TutorEngine {
         boolean hindi = "hi".equals(turn.teachingLanguage());
         String tag = TutorScenarios.lineTag(turn.targetCode());
 
-        JsonNode check = ask(List.of(
+        // Small models are poor at telling questions apart, so the server decides. A question asked in
+        // English or Hindi is not {target} practice and is never proofread.
+        boolean question = asksAboutLanguage(turn.message());
+        JsonNode check = question && askedInExplanationLanguage(turn.message()) ? json.createObjectNode() : ask(List.of(
                         new OllamaMessage("system", TutorScenarios.checkPrompt(
                                 turn.teachingLanguage(), turn.targetCode(), turn.targetName())),
                         new OllamaMessage("user", turn.message())),
                 checkShape(), 300, 0.0,
                 node -> node.hasNonNull("has_error") && (!node.path("has_error").asBoolean()
-                        || !hindi || devanagari(text(node, "explanation"))));
+                        || (!hindi || devanagari(text(node, "explanation")))
+                        && inScript(turn.targetCode(), text(node, "corrected"))));
         String corrected = text(check, "corrected");
         // A "correction" that changes only punctuation or capitals is not a mistake.
         boolean wrong = check.path("has_error").asBoolean() && !corrected.isEmpty()
                 && !plain(corrected).equals(plain(turn.message()));
-        boolean question = check.path("asks_about_language").asBoolean();
 
         List<OllamaMessage> messages = new ArrayList<>();
         messages.add(new OllamaMessage("system", TutorScenarios.replyPrompt(turn.teachingLanguage(),
@@ -59,6 +62,7 @@ public class TutorEngine {
         JsonNode reply = ask(messages, replyShape(question), 700, 0.3,
                 node -> !text(node, "line").isEmpty() && !text(node, "translation").isEmpty()
                         && withinLevel(text(node, "line"), limit)
+                        && inScript(turn.targetCode(), text(node, "line"))
                         && (!hindi || devanagari(text(node, "translation")))
                         && (!question || (!text(node, "answer").isEmpty() && node.path("examples").size() >= 2
                         && (!hindi || devanagari(text(node, "answer"))))));
@@ -144,6 +148,25 @@ public class TutorEngine {
         return true;
     }
 
+    private static final java.util.regex.Pattern ENGLISH_QUESTION = java.util.regex.Pattern.compile(
+            "(?i)\\b(what|how|when|why|which|difference|mean|means|explain|can you|could you)\\b");
+    private static final java.util.regex.Pattern CZECH_QUESTION = java.util.regex.Pattern.compile(
+            "(?iu)(co znamená|jaký je rozdíl|jak se řekne|jak se říká|kdy se používá)");
+
+    static boolean asksAboutLanguage(String message) {
+        return askedInExplanationLanguage(message) || CZECH_QUESTION.matcher(message).find();
+    }
+
+    private static boolean askedInExplanationLanguage(String message) {
+        return devanagari(message) || ENGLISH_QUESTION.matcher(message).find();
+    }
+
+    /** Czech is written in Latin letters; small models sometimes slip in look-alike Cyrillic ones. */
+    private static boolean inScript(String targetCode, String value) {
+        return !"cs".equals(targetCode) || value.codePoints().filter(Character::isLetter)
+                .allMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.LATIN);
+    }
+
     private static boolean devanagari(String value) {
         return value.codePoints().anyMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.DEVANAGARI);
     }
@@ -159,7 +182,6 @@ public class TutorEngine {
 
     private static Object checkShape() {
         Map<String, Object> properties = new java.util.LinkedHashMap<>();
-        properties.put("asks_about_language", Map.of("type", "boolean"));
         properties.put("has_error", Map.of("type", "boolean"));
         properties.put("corrected", Map.of("type", "string"));
         properties.put("explanation", Map.of("type", "string"));
