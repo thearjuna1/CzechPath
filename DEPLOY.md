@@ -26,7 +26,9 @@ alias cp-compose='docker compose --env-file deploy/.env -f docker-compose.produc
 cp-compose up -d --build --wait
 ```
 
-With the AI tutor, first set `CZECHPATH_TUTOR_MODEL` in `deploy/.env`, then:
+**Launch with the AI tutor off:** leave `CZECHPATH_TUTOR_MODEL` empty. The tutor page then says it is switched off and the send button is disabled. Three local models were tested and none was accurate enough for learners ([docs/tutor-evaluation.md](docs/tutor-evaluation.md)).
+
+To try a model privately (not for learners), set `CZECHPATH_TUTOR_MODEL` in `deploy/.env`, then:
 
 ```sh
 cp-compose --profile tutor up -d --build

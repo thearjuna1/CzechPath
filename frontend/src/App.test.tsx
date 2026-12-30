@@ -413,6 +413,25 @@ describe('CzechPath public pages', () => {
     expect(screen.getByRole('button', { name: 'बातचीत हटाएँ' })).toBeInTheDocument()
   })
 
+  it('says the tutor is switched off and disables sending when no model is set', async () => {
+    const user = userEvent.setup()
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const path = String(input)
+      if (path === '/api/auth/me') return jsonResponse({
+        id: 8, email: 'learner@example.test', emailVerified: true, displayName: 'Learner',
+        teachingLanguage: 'en', dailyXpGoal: 20, timezone: 'Asia/Kolkata', voiceGender: 'FEMALE', avatarUrl: null,
+      })
+      if (path === '/api/tutor/conversations') return jsonResponse([])
+      if (path === '/api/tutor/usage') return jsonResponse({ usedToday: 0, dailyLimit: 30, suggestedLevel: 'A0', available: false })
+      return jsonResponse({ message: 'Unexpected request.' }, 404)
+    })
+    renderApp('/tutor')
+
+    expect(await screen.findByText(/tutor is switched off/)).toBeInTheDocument()
+    await user.type(screen.getByRole('textbox'), 'Ahoj')
+    expect(screen.getByRole('button', { name: 'Send question' })).toBeDisabled()
+  })
+
   it('logs in through the API and displays the authenticated learner profile', async () => {
     const user = userEvent.setup()
     vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
