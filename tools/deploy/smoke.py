@@ -29,7 +29,12 @@ def send(path, data=None, headers=None, raw=False):
 
 def post(path, body):
     token = send("/api/auth/csrf")["token"]
-    return send(path, json.dumps(body).encode(), {"Content-Type": "application/json", "X-XSRF-TOKEN": token})
+    try:
+        return send(path, json.dumps(body).encode(), {"Content-Type": "application/json", "X-XSRF-TOKEN": token})
+    except urllib.error.HTTPError as error:
+        print(f"{path} -> {error.code} {error.read()[:200]}; cookies held: {sorted(cookies)}; "
+              f"token matches cookie: {cookies.get('XSRF-TOKEN') == token}")
+        raise
 
 
 def mail(path):

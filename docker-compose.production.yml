@@ -11,8 +11,8 @@ services:
       DB_TRUSTSTORE_PASSWORD: ${DB_TRUSTSTORE_PASSWORD:-unused}
       MAIL_HOST: ${MAIL_HOST:?Set MAIL_HOST in deploy/.env}
       MAIL_PORT: ${MAIL_PORT:?Set MAIL_PORT in deploy/.env}
-      MAIL_USERNAME: ${MAIL_USERNAME:?Set MAIL_USERNAME in deploy/.env}
-      MAIL_PASSWORD: ${MAIL_PASSWORD:?Set MAIL_PASSWORD in deploy/.env}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
       MAIL_SMTP_AUTH: ${MAIL_SMTP_AUTH:?Set MAIL_SMTP_AUTH in deploy/.env}
       MAIL_SMTP_STARTTLS: ${MAIL_SMTP_STARTTLS:?Set MAIL_SMTP_STARTTLS in deploy/.env}
       MAIL_FROM: ${MAIL_FROM:?Set MAIL_FROM in deploy/.env}
