@@ -31,6 +31,12 @@ public interface PaymentGateway {
      * price (tax or currency conversion added by a merchant of record).
      */
     record Event(String id, String type, Kind kind, Long orderId, String providerOrderId, String providerPaymentId,
-                 Long amountMinor, String currency, boolean fullRefund, boolean productMatches) {
+                 Long amountMinor, String currency, boolean fullRefund, boolean productMatches,
+                 Long chargedMinor, Long refundedPartMinor) {
+        Event(String id, String type, Kind kind, Long orderId, String providerOrderId, String providerPaymentId,
+              Long amountMinor, String currency, boolean fullRefund, boolean productMatches) {
+            this(id, type, kind, orderId, providerOrderId, providerPaymentId, amountMinor, currency,
+                    fullRefund, productMatches, null, null);
+        }
     }
 }

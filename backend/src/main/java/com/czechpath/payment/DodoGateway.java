@@ -82,6 +82,10 @@ public class DodoGateway implements PaymentGateway {
         return new Checkout(id, url, null);
     }
 
+    private static Long number(JsonNode data, String field) {
+        return data.path(field).canConvertToLong() ? data.path(field).asLong() : null;
+    }
+
     @Override
     public Event verify(Function<String, String> header, byte[] body) {
         String id = header.apply("webhook-id");
@@ -113,11 +117,12 @@ public class DodoGateway implements PaymentGateway {
                 for (JsonNode item : data.path("product_cart")) {
                     product |= productId.equals(item.path("product_id").asText());
                 }
-                return new Event(id, type, Kind.PAID, orderId, null, paymentId, null, null, false, product);
+                return new Event(id, type, Kind.PAID, orderId, null, paymentId, null, null, false, product,
+                        number(data, "total_amount"), null);
             }
             if ("refund.succeeded".equals(type)) {
                 return new Event(id, type, Kind.REFUNDED, null, null, paymentId, null, null,
-                        !data.path("is_partial").asBoolean(false), true);
+                        !data.path("is_partial").asBoolean(false), true, null, number(data, "amount"));
             }
             return new Event(id, type, Kind.IGNORED, orderId, null, paymentId, null, null, false, true);
         } catch (IOException | IllegalArgumentException exception) {

@@ -1,0 +1,92 @@
+name: Tutor with a real local model
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/tutor-model.yml"
+      - "tools/tutor/**"
+      - "backend/src/main/java/com/czechpath/tutor/**"
+
+permissions:
+  contents: read
+
+jobs:
+  chat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ["gemma3:12b", "qwen2.5:7b", "gemma3:4b"]
+    services:
+      mysql:
+        image: mysql:8.4.11
+        env:
+          MYSQL_DATABASE: czechpath
+          MYSQL_USER: czechpath
+          MYSQL_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+          MYSQL_ROOT_PASSWORD: root-ci-${{ github.run_id }}-${{ github.run_attempt }}
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --host=127.0.0.1 --user=root --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+      mailpit:
+        image: axllent/mailpit:latest
+        ports:
+          - 1025:1025
+    env:
+      DB_URL: jdbc:mysql://127.0.0.1:3306/czechpath?useUnicode=true&characterEncoding=UTF-8&characterSetResults=utf8mb4&connectionCollation=utf8mb4_unicode_ci
+      DB_USERNAME: czechpath
+      DB_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+      CZECHPATH_TUTOR_MODEL: ${{ matrix.model }}
+      CZECHPATH_TUTOR_DAILY_LIMIT: 1000
+      # A 12B model on CPU can need longer than the app's 180s default. Scoring is unaffected.
+      SPRING_HTTP_CLIENT_READ_TIMEOUT: 600s
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Install Ollama and the model
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          for i in $(seq 1 30); do curl -fs http://localhost:11434 > /dev/null && break; sleep 2; done
+          curl -fs http://localhost:11434 > /dev/null || { (ollama serve > ollama.log 2>&1 &); sleep 10; }
+          start=$(date +%s)
+          ollama pull "$CZECHPATH_TUTOR_MODEL"
+          echo "MEASURE model download: $(( $(date +%s) - start ))s"
+          ollama list | sed 's/^/MEASURE /'
+          echo "MEASURE machine: $(nproc) CPUs, $(free -g | awk '/^Mem/{print $2}') GiB RAM"
+      - name: Start the backend
+        run: |
+          mvn -B -q -f backend/pom.xml spring-boot:run > backend.log 2>&1 &
+          for i in $(seq 1 120); do
+            curl -fs http://localhost:8080/api/public/health > /dev/null && exit 0
+            sleep 2
+          done
+          tail -50 backend.log
+          exit 1
+      - name: Score the tutor
+        env:
+          MYSQL_PWD: root-ci-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          # Sample memory every 2s: whole machine in use, and the model processes alone.
+          (while true; do
+            echo "$(free -m | awk '/^Mem/{print $3}') $(ps -C ollama,ollama_llama_server,llama-server -o rss= | awk '{s+=$1} END {print int(s/1024)}')"
+            sleep 2
+          done > memory.log) &
+          sampler=$!
+          start=$(date +%s)
+          status=0
+          python3 tools/tutor/check.py || status=$?
+          kill "$sampler"
+          echo "MEASURE evaluation time: $(( $(date +%s) - start ))s"
+          ollama ps | sed 's/^/MEASURE /'
+          awk '$1>m{m=$1} $2>o{o=$2} END {print "MEASURE peak memory: machine " m " MiB, ollama processes " o " MiB"}' memory.log
+          exit "$status"

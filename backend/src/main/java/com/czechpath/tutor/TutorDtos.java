@@ -38,9 +38,13 @@ public final class TutorDtos {
     record OllamaMessage(String role, String content) {
     }
 
-    record OllamaRequest(String model, List<OllamaMessage> messages, boolean stream) {
+    record OllamaRequest(String model, List<OllamaMessage> messages, boolean stream,
+                        java.util.Map<String, Object> options,
+                        @com.fasterxml.jackson.annotation.JsonInclude(
+                                com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Object format) {
     }
 
-    record OllamaResponse(OllamaMessage message) {
+    record OllamaResponse(OllamaMessage message,
+                          @com.fasterxml.jackson.annotation.JsonProperty("done_reason") String doneReason) {
     }
 }

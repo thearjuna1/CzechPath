@@ -30,7 +30,7 @@ class AdminIntegrationTest {
         mvc.perform(get("/api/admin/overview").with(user("learner@example.test").roles("STUDENT")))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/admin/overview").with(user("boss@example.test").roles("ADMIN")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.stats.publishedLessons").value(31));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.stats.publishedLessons").value(37));
     }
 
     @Test

@@ -67,6 +67,42 @@ class AuthFlowIntegrationTest {
         createdEmails.clear();
     }
 
+    @Autowired
+    private AccountDeletionService accountDeletion;
+
+    @Test
+    void deletingAnAccountErasesItAndKeepsOnlyAnonymousPaymentRecords() {
+        String plain = newTestEmail("delete-plain");
+        String buyer = newTestEmail("delete-buyer");
+        String hash = new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode("Right-passw0rd!");
+        for (String email : List.of(plain, buyer)) {
+            jdbcTemplate.update("INSERT INTO users (email,password_hash,display_name,email_verified,enabled,"
+                    + "created_at,updated_at) VALUES (?,?,'Leaver',TRUE,TRUE,NOW(6),NOW(6))", email, hash);
+        }
+        long buyerId = jdbcTemplate.queryForObject("SELECT id FROM users WHERE email=?", Long.class, buyer);
+        jdbcTemplate.update("INSERT INTO user_preferences (user_id) VALUES (?)", buyerId);
+        jdbcTemplate.update("INSERT INTO payment_orders (user_id,provider,region_code,currency,amount_minor,status,"
+                + "idempotency_key,created_at,updated_at) VALUES (?,'RAZORPAY','IN','INR',49900,'PAID',"
+                + "'delete-key-00000001',NOW(6),NOW(6))", buyerId);
+        try {
+            org.junit.jupiter.api.Assertions.assertThrows(
+                    org.springframework.web.server.ResponseStatusException.class,
+                    () -> accountDeletion.delete(plain, "wrong"));
+            accountDeletion.delete(plain, "Right-passw0rd!");
+            accountDeletion.delete(buyer, "Right-passw0rd!");
+
+            org.junit.jupiter.api.Assertions.assertEquals(0, jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM users WHERE email IN (?,?)", Integer.class, plain, buyer));
+            org.junit.jupiter.api.Assertions.assertEquals("Deleted account", jdbcTemplate.queryForObject(
+                    "SELECT display_name FROM users WHERE id=?", String.class, buyerId));
+            org.junit.jupiter.api.Assertions.assertEquals(1, jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM payment_orders WHERE user_id=?", Integer.class, buyerId));
+        } finally {
+            jdbcTemplate.update("DELETE FROM payment_orders WHERE user_id=?", buyerId);
+            jdbcTemplate.update("DELETE FROM users WHERE id=?", buyerId);
+        }
+    }
+
     @Test
     void registersVerifiesLogsInUpdatesProfileAndLogsOut() throws Exception {
         String email = newTestEmail("phase2");

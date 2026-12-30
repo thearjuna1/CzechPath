@@ -1,0 +1,54 @@
+# Runs MySQL (and, with --profile tutor, the local AI model) on the same server as the app.
+services:
+  mysql:
+    image: mysql:8.4.11
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: czechpath
+      MYSQL_USER: ${DB_USERNAME:-czechpath}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in deploy/.env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in deploy/.env}
+    command: ["mysqld", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    volumes:
+      - czechpath-mysql:/var/lib/mysql
+    healthcheck:
+      # Over TCP, so it passes only once the real server (not the setup one) is listening.
+      test: ["CMD-SHELL", "mysqladmin ping --protocol=TCP --host=127.0.0.1 --user=root --password=\"$${MYSQL_ROOT_PASSWORD}\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+
+  backend:
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      # Traffic stays on the private Docker network; the database port is not published.
+      DB_URL: jdbc:mysql://mysql:3306/czechpath?useUnicode=true&characterEncoding=UTF-8&characterSetResults=utf8mb4&connectionCollation=utf8mb4_unicode_ci&sslMode=DISABLED&allowPublicKeyRetrieval=true
+
+  ollama:
+    profiles: ["tutor"]
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    volumes:
+      - czechpath-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  ollama-model:
+    profiles: ["tutor"]
+    image: ollama/ollama:latest
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      MODEL: ${CZECHPATH_TUTOR_MODEL:-}
+    entrypoint: ["sh", "-c", "test -n \"$$MODEL\" && ollama pull \"$$MODEL\""]
+
+volumes:
+  czechpath-mysql:
+  czechpath-models:

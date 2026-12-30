@@ -19,8 +19,23 @@ import org.springframework.web.multipart.MultipartFile;
 public class UserProfileController {
     private final AuthService authService;
 
-    public UserProfileController(AuthService authService) {
+    private final AccountDeletionService deletion;
+
+    public UserProfileController(AuthService authService, AccountDeletionService deletion) {
         this.authService = authService;
+        this.deletion = deletion;
+    }
+
+    public record DeleteRequest(@jakarta.validation.constraints.NotBlank String password) {
+    }
+
+    /** A POST so that the password travels in the body, protected by CSRF like any other change. */
+    @PostMapping("/delete")
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    public void delete(Authentication authentication, @Valid @RequestBody DeleteRequest request,
+                       jakarta.servlet.http.HttpServletRequest servletRequest) throws jakarta.servlet.ServletException {
+        deletion.delete(authentication.getName(), request.password());
+        servletRequest.logout();
     }
 
     @GetMapping

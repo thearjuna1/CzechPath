@@ -1,6 +1,6 @@
 package com.czechpath.tutor;
 
-import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -52,7 +52,7 @@ class TutorIntegrationTest {
     private AccountEmailService emailService;
 
     @MockitoBean
-    private OllamaTutorClient tutorClient;
+    private TutorEngine engine;
 
     @AfterEach
     void cleanAccounts() {
@@ -67,7 +67,7 @@ class TutorIntegrationTest {
         String email = "tutor-limit-" + UUID.randomUUID() + "@example.test";
         createdEmails.add(email);
         Cookie session = registerVerifyAndLogin(email);
-        when(tutorClient.reply(anyList())).thenReturn("CZ: Dobrý den.");
+        when(engine.answer(any())).thenReturn("CZ: Dobrý den.");
 
         mockMvc.perform(post("/api/tutor/chat").cookie(session).with(csrf()).with(ownAddress())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -93,7 +93,7 @@ class TutorIntegrationTest {
         String email = "tutor-" + UUID.randomUUID() + "@example.test";
         createdEmails.add(email);
         Cookie session = registerVerifyAndLogin(email);
-        when(tutorClient.reply(anyList())).thenReturn("Děkuji means thank you.");
+        when(engine.answer(any())).thenReturn("Děkuji means thank you.");
 
         mockMvc.perform(get("/api/tutor/conversations"))
                 .andExpect(status().isUnauthorized());
@@ -138,7 +138,7 @@ class TutorIntegrationTest {
         createdEmails.add(secondEmail);
         Cookie ownerSession = registerVerifyAndLogin(firstEmail);
         Cookie otherSession = registerVerifyAndLogin(secondEmail);
-        when(tutorClient.reply(anyList())).thenReturn("Ahoj means hello.");
+        when(engine.answer(any())).thenReturn("Ahoj means hello.");
 
         MvcResult chat = mockMvc.perform(post("/api/tutor/chat").cookie(ownerSession).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)

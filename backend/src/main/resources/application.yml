@@ -1,4 +1,8 @@
 spring:
+  http:
+    client:
+      connect-timeout: 10s
+      read-timeout: 180s
   servlet:
     multipart:
       max-file-size: 2MB
@@ -51,6 +55,11 @@ server:
       timeout: 30m
 
 czechpath:
+  # Shown on the privacy, terms and refund pages. Those pages are linked only once name and email are set.
+  site:
+    operator-name: ${CZECHPATH_OPERATOR_NAME:}
+    contact-email: ${CZECHPATH_CONTACT_EMAIL:}
+    refund-days: ${CZECHPATH_REFUND_DAYS:}
   admin-email: ${CZECHPATH_ADMIN_EMAIL:}
   app-base-url: ${APP_BASE_URL:http://localhost:5173}
   mail-from: ${MAIL_FROM:no-reply@czechpath.local}

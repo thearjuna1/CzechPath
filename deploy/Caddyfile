@@ -8,10 +8,16 @@
 		X-Frame-Options DENY
 	}
 
-	@backend path /api/* /actuator/health
-	reverse_proxy @backend backend:8080
-
-	root * /srv
-	try_files {path} /index.html
-	file_server
+	# Separate handle blocks, so the single-page fallback never rewrites API requests.
+	handle /api/* {
+		reverse_proxy backend:8080
+	}
+	handle /actuator/health {
+		reverse_proxy backend:8080
+	}
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
 }

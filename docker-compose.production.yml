@@ -5,14 +5,14 @@ services:
     restart: unless-stopped
     environment:
       SPRING_PROFILES_ACTIVE: prod
-      DB_URL: ${DB_URL:?Set DB_URL in deploy/.env}
-      DB_USERNAME: ${DB_USERNAME:?Set DB_USERNAME in deploy/.env}
+      DB_URL: ${DB_URL:-}
+      DB_USERNAME: ${DB_USERNAME:-czechpath}
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in deploy/.env}
-      DB_TRUSTSTORE_PASSWORD: ${DB_TRUSTSTORE_PASSWORD:?Set DB_TRUSTSTORE_PASSWORD in deploy/.env}
+      DB_TRUSTSTORE_PASSWORD: ${DB_TRUSTSTORE_PASSWORD:-unused}
       MAIL_HOST: ${MAIL_HOST:?Set MAIL_HOST in deploy/.env}
       MAIL_PORT: ${MAIL_PORT:?Set MAIL_PORT in deploy/.env}
-      MAIL_USERNAME: ${MAIL_USERNAME:?Set MAIL_USERNAME in deploy/.env}
-      MAIL_PASSWORD: ${MAIL_PASSWORD:?Set MAIL_PASSWORD in deploy/.env}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
       MAIL_SMTP_AUTH: ${MAIL_SMTP_AUTH:?Set MAIL_SMTP_AUTH in deploy/.env}
       MAIL_SMTP_STARTTLS: ${MAIL_SMTP_STARTTLS:?Set MAIL_SMTP_STARTTLS in deploy/.env}
       MAIL_FROM: ${MAIL_FROM:?Set MAIL_FROM in deploy/.env}
@@ -20,6 +20,13 @@ services:
       AVATAR_STORAGE_DIR: /app/data/avatars
       AUDIO_STORAGE_DIR: /app/data/avatars/audio
       CZECHPATH_ADMIN_EMAIL: ${CZECHPATH_ADMIN_EMAIL:-}
+      CZECHPATH_OPERATOR_NAME: ${CZECHPATH_OPERATOR_NAME:-}
+      CZECHPATH_CONTACT_EMAIL: ${CZECHPATH_CONTACT_EMAIL:-}
+      CZECHPATH_REFUND_DAYS: ${CZECHPATH_REFUND_DAYS:-}
+      CZECHPATH_TUTOR_BASE_URL: ${CZECHPATH_TUTOR_BASE_URL:-http://ollama:11434}
+      CZECHPATH_TUTOR_MODEL: ${CZECHPATH_TUTOR_MODEL:-}
+      CZECHPATH_TUTOR_DAILY_LIMIT: ${CZECHPATH_TUTOR_DAILY_LIMIT:-30}
+      CZECHPATH_TUTOR_MONTHLY_LIMIT: ${CZECHPATH_TUTOR_MONTHLY_LIMIT:-3000}
       CZECHPATH_PAYMENTS_ENABLED: ${CZECHPATH_PAYMENTS_ENABLED:-false}
       CZECHPATH_PAYMENTS_ALLOW_LIVE: ${CZECHPATH_PAYMENTS_ALLOW_LIVE:-false}
       RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
@@ -31,7 +38,6 @@ services:
       DODO_PAYMENTS_BASE_URL: ${DODO_PAYMENTS_BASE_URL:-https://test.dodopayments.com}
     volumes:
       - czechpath-avatars:/app/data/avatars
-      - ./deploy/mysql-truststore.p12:/run/secrets/mysql-truststore.p12:ro
     read_only: true
     tmpfs:
       - /tmp
