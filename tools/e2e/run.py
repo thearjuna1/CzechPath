@@ -238,7 +238,9 @@ def main():
         german.locator("summary").click()
         german.get_by_label("Visible to learners").check()
         german.get_by_role("button", name="Save language").click()
-        saved()
+        # An older "Saved" notice can still be on screen, so wait for the list itself to update
+        # before leaving the page, which would cancel the request.
+        expect(german.locator("summary")).not_to_contain_text("(hidden)")
 
         visit("/courses", "courses-two-languages")
         page.get_by_role("combobox", name="Learning language").select_option("de")
