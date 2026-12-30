@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Check, Flame, Headphones, Layers, MessagesSquare, Route, Volume2 } from 'lucide-react'
-import { useCzechVoices } from './audio'
+import { useVoices } from './audio'
 import { useLanguage } from './i18n'
 import { Ring } from './ui'
-import { getCzechVoices, speakCzech } from './voice'
+import { getVoices, speakText } from './voice'
 
 const previewWords = [
   { czech: 'Ahoj', english: 'Hello', hindi: 'नमस्ते', pronunciation: 'AH-hoy' },
@@ -54,15 +54,15 @@ export default function Landing() {
 
 function WordCard() {
   const { language, t } = useLanguage()
-  const voices = useCzechVoices()
+  const voices = useVoices()
   const [notice, setNotice] = useState('')
 
   function play(word: string) {
     setNotice('')
     try {
-      const voice = voices[0] ?? getCzechVoices()[0]
+      const voice = voices[0] ?? getVoices()[0]
       if (!voice) throw new Error('missing')
-      speakCzech(word, voice, 0.75)
+      speakText(word, voice, 0.75)
     } catch {
       setNotice(t('No Czech voice is available in this browser. Use the written text instead.'))
     }

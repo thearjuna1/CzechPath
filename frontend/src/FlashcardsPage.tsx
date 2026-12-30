@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { apiRequest, useAuth } from './auth'
 import { useLanguage } from './i18n'
+import { retitle, useLearning, useTarget, withQuery } from './learning'
 
 type Flashcard = {
   vocabularyId: number
@@ -100,7 +101,9 @@ const copy = {
 export default function FlashcardsPage() {
   const { account, loading: accountLoading } = useAuth()
   const { language } = useLanguage()
-  const text = copy[language]
+  const { query } = useLearning()
+  const { target, label, about, dir } = useTarget()
+  const text = retitle(copy[language], about)
   const [cards, setCards] = useState<Flashcard[]>([])
   const [stats, setStats] = useState<FlashcardStats | null>(null)
   const [loading, setLoading] = useState(true)
@@ -115,12 +118,12 @@ export default function FlashcardsPage() {
   const loadCards = useCallback(async () => {
     setError('')
     const [due, currentStats] = await Promise.all([
-      apiRequest<Flashcard[]>(`/api/flashcards/due?limit=50&language=${language}${view === 'due' ? '' : `&view=${view}`}`),
-      apiRequest<FlashcardStats>('/api/flashcards/stats'),
+      apiRequest<Flashcard[]>(withQuery(`/api/flashcards/due?limit=50&language=${language}${view === 'due' ? '' : `&view=${view}`}`, query)),
+      apiRequest<FlashcardStats>(withQuery('/api/flashcards/stats', query)),
     ])
     setCards(due)
     setStats(currentStats)
-  }, [language, view])
+  }, [language, view, query])
 
   useEffect(() => {
     if (!account) {
@@ -130,8 +133,8 @@ export default function FlashcardsPage() {
     let active = true
     setLoading(true)
     Promise.all([
-      apiRequest<Flashcard[]>(`/api/flashcards/due?limit=50&language=${language}${view === 'due' ? '' : `&view=${view}`}`),
-      apiRequest<FlashcardStats>('/api/flashcards/stats'),
+      apiRequest<Flashcard[]>(withQuery(`/api/flashcards/due?limit=50&language=${language}${view === 'due' ? '' : `&view=${view}`}`, query)),
+      apiRequest<FlashcardStats>(withQuery('/api/flashcards/stats', query)),
     ]).then(([due, currentStats]) => {
       if (!active) return
       setCards(due)
@@ -142,7 +145,7 @@ export default function FlashcardsPage() {
       if (active) setLoading(false)
     })
     return () => { active = false }
-  }, [account, language, view])
+  }, [account, language, view, query])
 
   async function submitReview(quality: number) {
     if (!current || !revealed || busy) return
@@ -248,10 +251,10 @@ export default function FlashcardsPage() {
         <h2 className="mt-3 text-3xl font-black">{current.teachingText}</h2>
         {current.secondaryText && <p className="mt-2 text-sm text-slate-500">{current.secondaryText}</p>}
         {revealed && <div className="mt-7 border-t border-slate-200 pt-5 dark:border-white/10">
-          <p className="text-xs font-bold text-cobalt">{language === 'hi' ? 'चेक' : 'Czech'}</p>
-          <p className="mt-2 text-3xl font-black" lang="cs">{current.czechText}</p>
+          <p className="text-xs font-bold text-cobalt">{label}</p>
+          <p className="mt-2 text-3xl font-black" lang={target.code} dir={dir}>{current.czechText}</p>
           {current.pronunciation && <p className="mt-2 text-sm text-slate-500">{current.pronunciation}</p>}
-          {current.czechExample && <p className="mt-3 text-sm italic text-slate-600 dark:text-slate-300" lang="cs">“{current.czechExample}”</p>}
+          {current.czechExample && <p className="mt-3 text-sm italic text-slate-600 dark:text-slate-300" lang={target.code} dir={dir}>“{current.czechExample}”</p>}
         </div>}
       </div>
       {!revealed ? <button type="button" className="button-primary mt-5 w-full" onClick={() => setRevealed(true)}>{text.showAnswer}</button> : canRate ? <>

@@ -3,14 +3,16 @@ import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { apiRequest, useAuth } from './auth'
 import { useLanguage } from './i18n'
+import LanguageAdmin from './LanguageAdmin'
+import { languageName } from './learning'
 
 type Text = { title: string; objective: string }
-type LessonRow = { id: number; slug: string; level: string; title: string | null; published: boolean; preview: boolean }
+type LessonRow = { id: number; slug: string; level: string; language?: string; title: string | null; published: boolean; preview: boolean }
 type Price = { region: string; currency: string; amountMinor: number; displayAmount: string; active: boolean }
 type User = { id: number; email: string; name: string; verified: boolean; lifetime: number | boolean }
 type Overview = {
   stats: Record<string, number>
-  courses: { id: number; level: string }[]
+  courses: { id: number; level: string; slug?: string; language?: string }[]
   lessons: LessonRow[]
   pricing: Price[]
   users: User[]
@@ -20,6 +22,7 @@ type Overview = {
 type Item = Record<string, unknown> & { id?: number }
 type Lesson = {
   id: number; slug: string; published: boolean; preview: boolean; estimatedMinutes: number; en: Text; hi: Text
+  language?: string; languageName?: string; nativeName?: string
   sections: Item[]; vocabulary: Item[]; exercises: Item[]
 }
 
@@ -28,6 +31,15 @@ const newTypes = ['MULTIPLE_CHOICE', 'TRANSLATION', 'FILL_IN_THE_BLANKS', 'WRITI
   'VOCABULARY_RECALL', 'READING_COMPREHENSION', 'WORD_MATCHING']
 const field = 'mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-900 dark:border-indigo-300/20 dark:bg-slate-900 dark:text-white'
 const panel = 'panel mt-5 p-4 first:mt-0'
+
+/** Czech entries keep their short label; other languages are marked with their code. */
+const tag = (code?: string) => code && code !== 'cs' ? `${code.toUpperCase()} · ` : ''
+
+/** A level name, with the course address added when a language has several courses at that level. */
+function courseLabel(course: { level: string; slug?: string; language?: string }, all: { level: string; language?: string }[]) {
+  const shared = all.filter((item) => item.level === course.level && item.language === course.language).length > 1
+  return `${tag(course.language)}${course.level}${shared ? ` · ${course.slug}` : ''}`
+}
 
 /** One value per line in list fields. */
 const lines = (value: string) => value.split('\n').map((line) => line.trim()).filter(Boolean)
@@ -59,8 +71,8 @@ function ItemForm({ fields, initial, saveLabel, onSave, onDelete, deleteLabel }:
     {fields.map(({ name, label, long, list, optional }) => <label key={name} className="text-xs font-bold">
       {label}
       {long || list
-        ? <textarea className={field} rows={3} required={!optional && !list} value={values[name]} onChange={(event) => setValues({ ...values, [name]: event.target.value })} />
-        : <input className={field} required={!optional} value={values[name]} onChange={(event) => setValues({ ...values, [name]: event.target.value })} />}
+        ? <textarea dir="auto" className={field} rows={3} required={!optional && !list} value={values[name]} onChange={(event) => setValues({ ...values, [name]: event.target.value })} />
+        : <input dir="auto" className={field} required={!optional} value={values[name]} onChange={(event) => setValues({ ...values, [name]: event.target.value })} />}
     </label>)}
     <div className="flex gap-2 sm:col-span-2">
       <button className="button-primary !px-4 !py-2">{saveLabel}</button>
@@ -75,7 +87,7 @@ export default function AdminPage() {
   const tx = (english: string, hindi: string) => language === 'hi' ? hindi : english
   const [overview, setOverview] = useState<Overview | null>(null)
   const [lesson, setLesson] = useState<Lesson | null>(null)
-  const [tab, setTab] = useState<'lessons' | 'courses' | 'statistics' | 'pricing' | 'users' | 'payments' | 'audit'>('lessons')
+  const [tab, setTab] = useState<'lessons' | 'courses' | 'languages' | 'statistics' | 'pricing' | 'users' | 'payments' | 'audit'>('lessons')
   const [newType, setNewType] = useState(newTypes[0])
   const [course, setCourse] = useState(0)
   const [message, setMessage] = useState('')
@@ -125,6 +137,8 @@ export default function AdminPage() {
     if (window.confirm(tx('Delete this item? This cannot be undone.', 'इसे हटाएँ? इसे वापस नहीं लाया जा सकता।'))) void change(path, 'DELETE')
   }
 
+  // Field labels name the language the open lesson teaches.
+  const targetName = languageName({ code: lesson?.language ?? 'cs', name: lesson?.languageName ?? 'Czech' }, language)
   const save = tx('Save', 'सहेजें')
   const del = tx('Delete', 'हटाएँ')
 
@@ -137,12 +151,12 @@ export default function AdminPage() {
     { name: 'titleEn', label: 'Title (English)' }, { name: 'titleHi', label: 'शीर्षक (हिन्दी)' },
     { name: 'bodyEn', label: 'Text (English)', long: true }, { name: 'bodyHi', label: 'पाठ (हिन्दी)', long: true }]
   const wordFields: Field[] = [
-    { name: 'czech', label: 'Čeština' }, { name: 'pronunciation', label: tx('Pronunciation', 'उच्चारण'), optional: true },
-    { name: 'example', label: tx('Czech example', 'चेक उदाहरण'), optional: true },
+    { name: 'czech', label: lesson?.nativeName ?? 'Čeština' }, { name: 'pronunciation', label: tx('Pronunciation', 'उच्चारण'), optional: true },
+    { name: 'example', label: tx(`${targetName} example`, `${targetName} उदाहरण`), optional: true },
     { name: 'en', label: 'English' }, { name: 'hi', label: 'हिन्दी' }]
   const exerciseFields: Field[] = [
     { name: 'promptEn', label: 'Instruction (English)' }, { name: 'promptHi', label: 'निर्देश (हिन्दी)' },
-    { name: 'promptCzech', label: tx('Czech prompt', 'चेक प्रश्न'), optional: true },
+    { name: 'promptCzech', label: tx(`${targetName} prompt`, `${targetName} प्रश्न`), optional: true },
     { name: 'answers', label: tx('Correct answers, one per line (main answer first)', 'सही उत्तर, हर पंक्ति में एक (मुख्य पहले)'), list: true },
     { name: 'choices', label: tx('Choices, one per line (multiple choice only)', 'विकल्प, हर पंक्ति में एक'), list: true },
     { name: 'choicesEn', label: tx('English learners: different choices (optional)', 'अंग्रेज़ी शिक्षार्थी: अलग विकल्प (वैकल्पिक)'), list: true },
@@ -156,12 +170,12 @@ export default function AdminPage() {
     const feedback = exerciseFields.filter((item) => item.name.startsWith('feedback'))
     if (type === 'WORD_MATCHING') {
       return [...prompts,
-        { name: 'pairs', label: 'Pairs, one per line: Czech = English', list: true },
-        { name: 'pairsHi', label: 'जोड़े, हर पंक्ति में एक: Czech = हिन्दी', list: true },
+        { name: 'pairs', label: `Pairs, one per line: ${lesson?.languageName ?? 'Czech'} = English`, list: true },
+        { name: 'pairsHi', label: `जोड़े, हर पंक्ति में एक: ${targetName} = हिन्दी`, list: true },
         ...feedback]
     }
     return type === 'READING_COMPREHENSION'
-      ? [...exerciseFields, { name: 'passage', label: tx('Text to read (Czech)', 'पढ़ने का पाठ (चेक)'), long: true }]
+      ? [...exerciseFields, { name: 'passage', label: tx(`Text to read (${targetName})`, `पढ़ने का पाठ (${targetName})`), long: true }]
       : exerciseFields
   }
 
@@ -175,7 +189,7 @@ export default function AdminPage() {
     </dl>
     <div className="mt-6 lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:items-start lg:gap-6">
     <div role="group" aria-label={tx('Admin sections', 'एडमिन अनुभाग')} className="flex flex-wrap gap-2 lg:sticky lg:top-24 lg:flex-col">
-      {([['lessons', tx('Lessons', 'पाठ')], ['courses', tx('Courses', 'कोर्स')], ['statistics', tx('Statistics', 'आँकड़े')], ['pricing', tx('Pricing', 'मूल्य')], ['users', tx('Users', 'उपयोगकर्ता')], ['payments', tx('Payments', 'भुगतान')], ['audit', tx('Activity log', 'गतिविधि')]] as const).map(([key, label]) =>
+      {([['lessons', tx('Lessons', 'पाठ')], ['courses', tx('Courses', 'कोर्स')], ['languages', tx('Languages', 'भाषाएँ')], ['statistics', tx('Statistics', 'आँकड़े')], ['pricing', tx('Pricing', 'मूल्य')], ['users', tx('Users', 'उपयोगकर्ता')], ['payments', tx('Payments', 'भुगतान')], ['audit', tx('Activity log', 'गतिविधि')]] as const).map(([key, label]) =>
         <button key={key} aria-pressed={tab === key} className={`rounded-lg px-4 py-2 text-left text-sm font-bold transition ${tab === key ? 'bg-cobalt text-white shadow-glow' : 'border border-slate-200 hover:border-cobalt/50 dark:border-indigo-300/15'}`} onClick={() => setTab(key)}>{label}</button>)}
     </div>
     <div className="mt-4 min-w-0 lg:mt-0">
@@ -187,14 +201,14 @@ export default function AdminPage() {
         <label className="text-xs font-bold">{tx('Open a lesson', 'पाठ खोलें')}
           <select className={field} value={lesson?.id ?? ''} onChange={(event) => { setMessage(''); setError(''); if (event.target.value) void open(Number(event.target.value)); else setLesson(null) }}>
             <option value="">—</option>
-            {overview.lessons.map((row) => <option key={row.id} value={row.id}>{row.level} · {row.title ?? row.slug}{row.published ? '' : tx(' (draft)', ' (मसौदा)')}</option>)}
+            {overview.lessons.map((row) => <option key={row.id} value={row.id}>{tag(row.language)}{row.level} · {row.title ?? row.slug}{row.published ? '' : tx(' (draft)', ' (मसौदा)')}</option>)}
           </select>
         </label>
         <details className="mt-4">
           <summary className="cursor-pointer text-sm font-bold">{tx('New lesson', 'नया पाठ')}</summary>
           <label className="mt-2 block text-xs font-bold">{tx('Level', 'स्तर')}
             <select className={field} value={course || overview.courses[0]?.id} onChange={(event) => setCourse(Number(event.target.value))}>
-              {overview.courses.map((item) => <option key={item.id} value={item.id}>{item.level}</option>)}
+              {overview.courses.map((item) => <option key={item.id} value={item.id}>{courseLabel(item, overview.courses)}</option>)}
             </select>
           </label>
           <ItemForm initial={{}} saveLabel={tx('Create draft', 'मसौदा बनाएँ')} deleteLabel={del}
@@ -249,7 +263,8 @@ export default function AdminPage() {
       </div>}
     </>}
 
-    {tab === 'courses' && <CourseAdmin tx={tx} />}
+    {tab === 'courses' && <CourseAdmin tx={tx} onChanged={() => void load().catch(fail)} />}
+    {tab === 'languages' && <LanguageAdmin tx={tx} onChanged={() => void load().catch(fail)} />}
     {tab === 'statistics' && <Statistics tx={tx} />}
 
     {tab === 'pricing' && <div className={panel}>
@@ -288,10 +303,44 @@ export default function AdminPage() {
 }
 
 type Tx = (english: string, hindi: string) => string
-type Entry = { id: number; slug: string; level: string; published: boolean; courseId?: number; titleEn: string | null; descriptionEn: string | null; titleHi: string | null; descriptionHi: string | null }
+type Entry = { id: number; slug: string; level: string; language?: string; published: boolean; courseId?: number; titleEn: string | null; descriptionEn: string | null; titleHi: string | null; descriptionHi: string | null }
 type Catalogue = { levels: { code: string; title: string }[]; courses: Entry[]; units: Entry[] }
 
-function CourseAdmin({ tx }: { tx: Tx }) {
+function NewCourse({ tx, onCreate }: { tx: Tx; onCreate: (body: unknown) => Promise<boolean> }) {
+  const [languages, setLanguages] = useState<{ code: string; name: string; levels: string[] }[]>([])
+  const [code, setCode] = useState('cs')
+  const [level, setLevel] = useState('')
+  useEffect(() => {
+    apiRequest<{ language: { code: string; name: string; levels: string[] } }[]>('/api/admin/languages')
+      .then((rows) => setLanguages(rows.map((row) => row.language)))
+      .catch(() => {})
+  }, [])
+  const levels = languages.find((item) => item.code === code)?.levels ?? []
+  const chosen = levels.includes(level) ? level : levels[0] ?? ''
+
+  return <details className="mt-3"><summary className="cursor-pointer text-sm font-bold">{tx('New course', 'नया कोर्स')}</summary>
+    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+      <label className="text-xs font-bold">{tx('Language', 'भाषा')}
+        <select className={field} value={code} onChange={(event) => setCode(event.target.value)}>
+          {languages.map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}
+        </select>
+      </label>
+      <label className="text-xs font-bold">{tx('CEFR level', 'CEFR स्तर')}
+        <select className={field} value={chosen} onChange={(event) => setLevel(event.target.value)}>
+          {levels.map((item) => <option key={item}>{item}</option>)}
+        </select>
+      </label>
+    </div>
+    <ItemForm initial={{}} saveLabel={tx('Create course', 'कोर्स बनाएँ')} deleteLabel=""
+      fields={[{ name: 'slug', label: tx('Web address (a-z, 0-9, hyphens)', 'वेब पता (a-z, 0-9, -)') },
+        { name: 'titleEn', label: 'Title (English)' }, { name: 'titleHi', label: 'शीर्षक (हिन्दी)' },
+        { name: 'descriptionEn', label: 'Description (English)' }, { name: 'descriptionHi', label: 'विवरण (हिन्दी)' }]}
+      onSave={(value) => onCreate({ language: code, level: chosen, slug: value.slug,
+        en: { title: value.titleEn, description: value.descriptionEn }, hi: { title: value.titleHi, description: value.descriptionHi } })} />
+  </details>
+}
+
+function CourseAdmin({ tx, onChanged }: { tx: Tx; onChanged: () => void }) {
   const [data, setData] = useState<Catalogue | null>(null)
   const [course, setCourse] = useState(0)
   const [message, setMessage] = useState('')
@@ -303,6 +352,7 @@ function CourseAdmin({ tx }: { tx: Tx }) {
     try {
       await apiRequest(path, { method, body: JSON.stringify(body) })
       await load()
+      onChanged()
       setMessage(tx('Saved.', 'सहेज लिया गया।'))
       return true
     } catch (reason) {
@@ -321,7 +371,7 @@ function CourseAdmin({ tx }: { tx: Tx }) {
   if (!data) return <p className={panel}>{message || '…'}</p>
 
   const entries = (kind: 'courses' | 'units') => data[kind].map((entry) => <details key={`${kind}-${entry.id}`} className="mt-2">
-    <summary className="cursor-pointer text-sm">{entry.level} · {entry.titleEn ?? entry.slug}{entry.published ? '' : tx(' (draft)', ' (मसौदा)')}</summary>
+    <summary className="cursor-pointer text-sm">{tag(entry.language)}{entry.level} · {entry.titleEn ?? entry.slug}{entry.published ? '' : tx(' (draft)', ' (मसौदा)')}</summary>
     <ItemForm initial={{ ...entry }} fields={fields} saveLabel={tx('Save', 'सहेजें')} deleteLabel=""
       onSave={(value) => send(`/api/admin/${kind}/${entry.id}`, 'PUT', { published: entry.published, ...texts(value) })} />
     <button type="button" className="button-secondary !px-4 !py-2" onClick={() => void send(`/api/admin/${kind}/${entry.id}`, 'PUT', {
@@ -336,12 +386,14 @@ function CourseAdmin({ tx }: { tx: Tx }) {
       {data.levels.map((level) => <ItemForm key={level.code} initial={{ id: 1, title: level.title }} fields={[{ name: 'title', label: level.code }]}
         saveLabel={tx('Save', 'सहेजें')} deleteLabel="" onSave={(value) => send(`/api/admin/levels/${level.code}`, 'PUT', value)} />)}
     </section>
-    <section className={panel}><h2 className="font-black">{tx('Courses', 'कोर्स')}</h2>{entries('courses')}</section>
+    <section className={panel}><h2 className="font-black">{tx('Courses', 'कोर्स')}</h2>{entries('courses')}
+      <NewCourse tx={tx} onCreate={(body) => send('/api/admin/courses', 'POST', body)} />
+    </section>
     <section className={panel}><h2 className="font-black">{tx('Units', 'इकाइयाँ')}</h2>{entries('units')}
       <details className="mt-3"><summary className="cursor-pointer text-sm font-bold">{tx('New unit', 'नई इकाई')}</summary>
         <label className="mt-2 block text-xs font-bold">{tx('Level', 'स्तर')}
           <select className={field} value={course || data.courses[0]?.id} onChange={(event) => setCourse(Number(event.target.value))}>
-            {data.courses.map((item) => <option key={item.id} value={item.id}>{item.level}</option>)}
+            {data.courses.map((item) => <option key={item.id} value={item.id}>{courseLabel(item, data.courses)}</option>)}
           </select>
         </label>
         <ItemForm initial={{}} fields={[{ name: 'slug', label: tx('Web address (a-z, 0-9, hyphens)', 'वेब पता (a-z, 0-9, -)') }, ...fields]}

@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { apiRequest, useAuth } from './auth'
 import { useLanguage } from './i18n'
-import { createCzechRecognition } from './voice'
+import { retitle, useLearning, useTarget, withQuery } from './learning'
+import { createRecognition } from './voice'
 import { Recorder, SpeakButtons } from './audio'
-import type { CzechRecognition } from './voice'
+import type { SpeechRecognizer } from './voice'
 
 type Prompt = {
   vocabularyId: number
@@ -89,7 +90,10 @@ const words = {
 export default function VoicePracticePage() {
   const { account, loading: accountLoading } = useAuth()
   const { language } = useLanguage()
-  const text = words[language]
+  const { query } = useLearning()
+  const { target, about, dir } = useTarget()
+  const text = retitle(words[language], about)
+  const [extraLevels, setExtraLevels] = useState<string[]>([])
   const [prompts, setPrompts] = useState<Prompt[]>([])
   const [stats, setStats] = useState<Stats | null>(null)
   const [index, setIndex] = useState(0)
@@ -101,20 +105,20 @@ export default function VoicePracticePage() {
   const [listening, setListening] = useState(false)
   const [level, setLevel] = useState('')
   const [feedback, setFeedback] = useState<AttemptResponse | null>(null)
-  const recognition = useRef<CzechRecognition | null>(null)
+  const recognition = useRef<SpeechRecognizer | null>(null)
   const pendingRequestId = useRef<string | null>(null)
   const prompt = prompts[index]
 
   const loadPractice = useCallback(async () => {
     setError('')
     const [availablePrompts, currentStats] = await Promise.all([
-      apiRequest<Prompt[]>(`/api/voice/prompts?limit=50&language=${language}${level ? `&level=${level}` : ''}`),
-      apiRequest<Stats>('/api/voice/stats'),
+      apiRequest<Prompt[]>(withQuery(`/api/voice/prompts?limit=50&language=${language}${level ? `&level=${level}` : ''}`, query)),
+      apiRequest<Stats>(withQuery('/api/voice/stats', query)),
     ])
     setPrompts(availablePrompts)
     setStats(currentStats)
     setIndex((current) => Math.min(current, Math.max(0, availablePrompts.length - 1)))
-  }, [language, level])
+  }, [language, level, query])
 
   useEffect(() => {
     if (!account) {
@@ -124,8 +128,8 @@ export default function VoicePracticePage() {
     let active = true
     setLoading(true)
     Promise.all([
-      apiRequest<Prompt[]>(`/api/voice/prompts?limit=50&language=${language}${level ? `&level=${level}` : ''}`),
-      apiRequest<Stats>('/api/voice/stats'),
+      apiRequest<Prompt[]>(withQuery(`/api/voice/prompts?limit=50&language=${language}${level ? `&level=${level}` : ''}`, query)),
+      apiRequest<Stats>(withQuery('/api/voice/stats', query)),
     ]).then(([availablePrompts, currentStats]) => {
       if (!active) return
       setPrompts(availablePrompts)
@@ -136,7 +140,22 @@ export default function VoicePracticePage() {
       if (active) setLoading(false)
     })
     return () => { active = false }
-  }, [account, language, level])
+  }, [account, language, level, query])
+
+  // Another language starts from its first word, with only the levels it has courses for.
+  useEffect(() => {
+    setIndex(0)
+    setLevel('')
+    setFeedback(null)
+    setTranscript('')
+    setExtraLevels([])
+    if (!account) return
+    apiRequest<{ cefrCode?: string }[]>(withQuery(`/api/curriculum/courses?language=${language}`, query))
+      .then((courses) => {
+        if (Array.isArray(courses)) setExtraLevels(courses.map((course) => course.cefrCode).filter((code): code is string => !!code))
+      })
+      .catch(() => {})
+  }, [account, target.code])
 
   useEffect(() => () => recognition.current?.stop(), [])
 
@@ -153,7 +172,7 @@ export default function VoicePracticePage() {
 
   function startRecognition() {
     setError('')
-    const nextRecognition = createCzechRecognition()
+    const nextRecognition = createRecognition(target.speechLocale)
     if (!nextRecognition) {
       setError(text.micUnavailable)
       return
@@ -229,7 +248,7 @@ export default function VoicePracticePage() {
       <label className="text-sm font-bold">{language === 'hi' ? 'स्तर' : 'Level'}
         <select className="ml-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-slateink dark:border-white/10 dark:bg-slate-900 dark:text-white" value={level} onChange={(event) => { setLevel(event.target.value); changePrompt(0) }}>
           <option value="">{language === 'hi' ? 'सभी' : 'All'}</option>
-          {['A0', 'A1', 'A2', 'B1', 'B2'].map((code) => <option key={code} value={code}>{code}</option>)}
+          {[...new Set([...(target.code === 'cs' ? ['A0', 'A1', 'A2', 'B1', 'B2'] : []), ...extraLevels])].sort().map((code) => <option key={code} value={code}>{code}</option>)}
         </select>
       </label>
       <button type="button" aria-pressed={listening} className="button-secondary" onClick={() => { setListening(!listening); changePrompt(index) }}>
@@ -252,7 +271,7 @@ export default function VoicePracticePage() {
       <div className="mt-6 rounded-3xl bg-cream px-5 py-8 text-center dark:bg-white/5">
         <p className="text-xs font-bold text-slate-500">{language === 'hi' ? 'अर्थ' : 'Meaning'}</p>
         <h2 className="mt-3 text-3xl font-black">{listening && !feedback ? '• • •' : prompt.meaning}</h2>
-        {feedback && <p lang="cs" className="mt-2 text-2xl font-black text-cobalt">{feedback.correctText}</p>}
+        {feedback && <p lang={target.code} dir={dir} className="mt-2 text-2xl font-black text-cobalt">{feedback.correctText}</p>}
         <p className="mt-3 text-sm text-slate-500">{text.typedOnly}</p>
       </div>
 
@@ -269,7 +288,8 @@ export default function VoicePracticePage() {
           value={transcript}
           onChange={(event) => { setTranscript(event.target.value); setFeedback(null) }}
           maxLength={200}
-          lang="cs"
+          lang={target.code}
+          dir={dir}
           autoComplete="off"
         />
       </label>
@@ -279,11 +299,11 @@ export default function VoicePracticePage() {
       <Recorder key={`rec-${prompt.vocabularyId}`} />
       {feedback && <div role="status" className={`mt-4 rounded-2xl p-4 text-sm ${feedback.textMatch ? 'bg-emerald/10 text-emerald-800 dark:text-emerald-200' : 'bg-amber/10 text-amber-900 dark:text-amber-100'}`}>
         <p className="font-black">{feedback.textMatch ? text.matched : text.notMatched}</p>
-        {!feedback.textMatch && <p className="mt-1"><strong>{text.correctAnswer}:</strong> <span lang="cs">{feedback.correctText}</span></p>}
+        {!feedback.textMatch && <p className="mt-1"><strong>{text.correctAnswer}:</strong> <span lang={target.code} dir={dir}>{feedback.correctText}</span></p>}
         <p className="mt-2 text-xs">{feedback.matchingAttempts} / {feedback.totalAttempts}</p>
       </div>}
       {(!listening || feedback) && prompt.pronunciation && <p className="mt-4 text-sm text-slate-500">{prompt.pronunciation}</p>}
-      {(!listening || feedback) && prompt.czechExample && <p className="mt-2 text-sm italic text-slate-600 dark:text-slate-300" lang="cs">“{prompt.czechExample}”</p>}
+      {(!listening || feedback) && prompt.czechExample && <p className="mt-2 text-sm italic text-slate-600 dark:text-slate-300" lang={target.code} dir={dir}>“{prompt.czechExample}”</p>}
       <div className="mt-6 flex gap-3">
         <button type="button" className="button-secondary flex-1" disabled={index === 0} onClick={() => changePrompt(index - 1)}>{text.previous}</button>
         <button type="button" className="button-primary flex-1" disabled={index >= prompts.length - 1} onClick={() => changePrompt(index + 1)}>{text.next}</button>

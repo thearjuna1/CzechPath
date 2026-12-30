@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { ArrowRight, Bell, Flame, Layers, Lock, Mic, Trophy } from 'lucide-react'
 import { useAuth } from './auth'
 import { useLanguage } from './i18n'
+import { languageName, useLearning, useTarget, withQuery } from './learning'
 import { Ring } from './ui'
 
 type Progress = {
@@ -14,6 +15,8 @@ type Progress = {
   notifications:{id:number;type:string;title:string;message:string;read:boolean;createdAt:string}[]
   unreadNotifications:number
   weeklyActivity:{date:string;xp:number;exercises:number;lessons:number}[]
+  languageCode?:string
+  languages?:{code:string;name:string;nativeName:string;xp:number;currentStreak:number;longestStreak:number;lessonsCompleted:number}[]
 }
 type Board = { weekStart:string; entries:{rank:number;displayName:string;weeklyXp:number;isCurrentUser:boolean}[] }
 type Next = { title: string; unit: string; level: string; slug: string; started: boolean }
@@ -34,14 +37,14 @@ async function getJson<T>(path: string): Promise<T> {
 }
 
 /** The first unfinished lesson in the learner's lowest unfinished level. */
-function useNextLesson(cefr: Progress['cefrProgress'] | undefined, language: string) {
+function useNextLesson(cefr: Progress['cefrProgress'] | undefined, language: string, query: string) {
   const [next, setNext] = useState<Next | null>(null)
   const level = cefr?.find((item) => item.total > 0 && item.completed < item.total)?.code
   useEffect(() => {
     if (!level) return
     let current = true
     async function load() {
-      const courses = await getJson<{ slug: string; cefrCode: string }[]>(`/api/curriculum/courses?language=${language}`)
+      const courses = await getJson<{ slug: string; cefrCode: string }[]>(withQuery(`/api/curriculum/courses?language=${language}`, query))
       const course = courses.find((item) => item.cefrCode === level)
       if (!course) return
       const detail = await getJson<{ units: { title: string; lessons: { slug: string; title: string; status: string }[] }[] }>(`/api/curriculum/courses/${course.slug}?language=${language}`)
@@ -56,17 +59,17 @@ function useNextLesson(cefr: Progress['cefrProgress'] | undefined, language: str
     // The dashboard still works without a suggestion; the card then links to the course list.
     load().catch(() => {})
     return () => { current = false }
-  }, [level, language])
+  }, [level, language, query])
   return { next, level }
 }
 
-function useFlashcardCounts() {
+function useFlashcardCounts(query: string) {
   const [counts, setCounts] = useState<{ dueCards: number; newCards: number } | null>(null)
   useEffect(() => {
-    getJson<{ dueCards: number; newCards: number }>('/api/flashcards/stats')
+    getJson<{ dueCards: number; newCards: number }>(withQuery('/api/flashcards/stats', query))
       .then((value) => { if (typeof value?.dueCards === 'number') setCounts(value) })
       .catch(() => {})
-  }, [])
+  }, [query])
   return counts
 }
 
@@ -77,12 +80,14 @@ export default function Dashboard() {
   const [leaderboard, setLeaderboard] = useState<Board|null>(null)
   const [error, setError] = useState('')
   const [privacyBusy, setPrivacyBusy] = useState(false)
-  const { next, level } = useNextLesson(dashboard?.cefrProgress, language)
-  const cards = useFlashcardCounts()
+  const { languages, query, choose } = useLearning()
+  const { about } = useTarget()
+  const { next, level } = useNextLesson(dashboard?.cefrProgress, language, query)
+  const cards = useFlashcardCounts(query)
 
   useEffect(() => {
     Promise.all([
-      fetch('/api/gamification/progress', { credentials: 'same-origin' }).then(async (response) => {
+      fetch(withQuery('/api/gamification/progress', query), { credentials: 'same-origin' }).then(async (response) => {
         if (!response.ok) throw new Error(`Could not load progress (${response.status}).`)
         return await response.json()
       }),
@@ -94,7 +99,7 @@ export default function Dashboard() {
       setDashboard(progress)
       setLeaderboard(board)
     }).catch((reason: unknown) => setError(reason instanceof Error ? reason.message : 'Could not load dashboard.'))
-  }, [])
+  }, [query])
 
   async function markRead(id: number) {
     try {
@@ -146,7 +151,7 @@ export default function Dashboard() {
     <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
       <div>
         <h1 className="break-words text-3xl font-bold sm:text-4xl">{t('Welcome back')}, {account?.displayName}</h1>
-        <p className="mt-2 text-slate-600 dark:text-slate-300">{t('Learning Czech')}{level && <span className="ml-3 rounded-full bg-cobalt/15 px-3 py-1 text-sm font-bold text-cobalt">{level}</span>}</p>
+        <p className="mt-2 text-slate-600 dark:text-slate-300">{about(t('Learning Czech'))}{level && <span className="ml-3 rounded-full bg-cobalt/15 px-3 py-1 text-sm font-bold text-cobalt">{level}</span>}</p>
       </div>
       <Link to="/courses" className="button-secondary !py-2.5 text-center">{t('All courses')}</Link>
     </div>
@@ -172,6 +177,17 @@ export default function Dashboard() {
         </div>
       </section>}
     </div>
+
+    {languages.length > 1 && (dashboard?.languages?.length ?? 0) > 0 && <section className="panel mt-4 p-6">
+      <h2 className="text-xl font-bold">{t('Your languages')}</h2>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {dashboard!.languages!.map((item) => <button type="button" key={item.code} aria-pressed={item.code === dashboard!.languageCode} onClick={() => void choose(item.code)}
+          className={`rounded-xl border p-4 text-left ${item.code === dashboard!.languageCode ? 'border-cobalt bg-cobalt/10' : 'border-slate-200 dark:border-white/10'}`}>
+          <span className="block font-bold">{languageName(item, language)} <span className="text-sm font-normal text-slate-500" lang={item.code} dir="auto">{item.nativeName}</span></span>
+          <span className="mt-1 block text-sm text-slate-500">{item.xp} XP, {item.currentStreak} {t('day streak')}, {item.lessonsCompleted} {t('lessons')}</span>
+        </button>)}
+      </div>
+    </section>}
 
     <div className="mt-4 grid gap-4 sm:grid-cols-2">
       <Link to="/flashcards" className="panel spotlight flex items-center gap-4 p-5">

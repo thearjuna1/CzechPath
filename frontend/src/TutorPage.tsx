@@ -4,7 +4,8 @@ import { Navigate } from 'react-router-dom'
 import { apiRequest, useAuth } from './auth'
 import { useLanguage } from './i18n'
 import { SpeakButtons } from './audio'
-import { createCzechRecognition } from './voice'
+import { retitle, useLearning, useTarget, withQuery } from './learning'
+import { createRecognition } from './voice'
 
 type Conversation = {
   id: number
@@ -18,7 +19,7 @@ type Conversation = {
 
 type Scenario = { id: string; title: string; titleHi: string; minLevel: string }
 type Usage = { usedToday: number; dailyLimit: number; suggestedLevel: string }
-const levels = ['A0', 'A1', 'A2', 'B1', 'B2']
+const levels = ['A0', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2']
 
 type Message = {
   id: number
@@ -64,15 +65,18 @@ const copy = {
   },
 } as const
 
-/** Lines the tutor marks "CZ:" are read aloud; explanations are not. */
-function czechLines(content: string) {
-  return content.split('\n').filter((line) => line.startsWith('CZ:')).map((line) => line.slice(3).trim()).join(' ')
+/** Lines the tutor marks with the language's tag ("CZ:" for Czech) are read aloud; explanations are not. */
+function spokenLines(content: string, code: string) {
+  const tag = code === 'cs' ? 'CZ:' : `${code.toUpperCase()}:`
+  return content.split('\n').filter((line) => line.startsWith(tag)).map((line) => line.slice(tag.length).trim()).join(' ')
 }
 
 export default function TutorPage() {
   const { account, loading: accountLoading } = useAuth()
   const { language } = useLanguage()
-  const text = copy[language]
+  const { query } = useLearning()
+  const { target, about } = useTarget()
+  const text = retitle(copy[language], about)
   const [scenarios, setScenarios] = useState<Scenario[]>([])
   const [usage, setUsage] = useState<Usage | null>(null)
   const [scenario, setScenario] = useState('free')
@@ -86,10 +90,10 @@ export default function TutorPage() {
   const [error, setError] = useState('')
 
   const loadConversations = useCallback(async () => {
-    const items = await apiRequest<Conversation[]>('/api/tutor/conversations')
+    const items = await apiRequest<Conversation[]>(withQuery('/api/tutor/conversations', query))
     setConversations(items)
     return items
-  }, [])
+  }, [query])
 
   useEffect(() => {
     if (!account) {
@@ -97,25 +101,25 @@ export default function TutorPage() {
       return
     }
     let active = true
-    apiRequest<Conversation[]>('/api/tutor/conversations')
+    apiRequest<Conversation[]>(withQuery('/api/tutor/conversations', query))
       .then((items) => {
         if (!active) return
         setConversations(items)
-        if (items.length) setConversationId(items[0].id)
+        setConversationId(items.length ? items[0].id : null)
       })
       .catch((reason: unknown) => {
         if (active) setError(reason instanceof Error ? reason.message : 'Could not load tutor conversations.')
       })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [account])
+  }, [account, query])
 
   useEffect(() => {
     if (!account) return
     // Optional extras: the chat still works if these cannot be loaded.
     apiRequest<Scenario[]>('/api/tutor/scenarios').then((list) => setScenarios(Array.isArray(list) ? list : [])).catch(() => {})
-    apiRequest<Usage>('/api/tutor/usage').then(setUsage).catch(() => {})
-  }, [account])
+    apiRequest<Usage>(withQuery('/api/tutor/usage', query)).then(setUsage).catch(() => {})
+  }, [account, query])
 
   useEffect(() => {
     if (conversationId === null) {
@@ -135,7 +139,7 @@ export default function TutorPage() {
   const current = conversations.find((item) => item.id === conversationId)
 
   function dictate() {
-    const recognition = createCzechRecognition()
+    const recognition = createRecognition(target.speechLocale)
     if (!recognition) {
       setError(language === 'hi' ? 'इस ब्राउज़र में भाषण पहचान उपलब्ध नहीं है।' : 'Speech recognition is not available in this browser.')
       return
@@ -155,6 +159,7 @@ export default function TutorPage() {
       const response = await apiRequest<ChatResponse>('/api/tutor/chat', {
         method: 'POST',
         body: JSON.stringify({ conversationId, message, teachingLanguage: language,
+          ...(query ? { targetLanguage: target.code } : {}),
           ...(conversationId === null ? { scenario, level: chosenLevel } : {}), }),
       })
       setConversationId(response.conversation.id)
@@ -165,7 +170,7 @@ export default function TutorPage() {
       setError(reason instanceof Error ? reason.message : 'The tutor could not answer right now.')
     } finally {
       setSending(false)
-      apiRequest<Usage>('/api/tutor/usage').then(setUsage).catch(() => {})
+      apiRequest<Usage>(withQuery('/api/tutor/usage', query)).then(setUsage).catch(() => {})
     }
   }
 
@@ -234,24 +239,27 @@ export default function TutorPage() {
 
       <section className="flex min-h-[430px] flex-col panel p-4 sm:p-6" aria-label={text.title}>
         <div className="flex-1 space-y-4 overflow-y-auto" aria-live="polite">
-          {messages.length === 0 && <p className="rounded-2xl bg-cream p-4 text-slate-600 dark:bg-white/5 dark:text-slate-300">{text.unavailable}</p>}
+          {messages.length === 0 && <p className="rounded-2xl bg-cream p-4 text-slate-600 dark:bg-white/5 dark:text-slate-300">{target.code === 'cs' ? text.unavailable
+            : language === 'hi' ? 'अभी कोई बातचीत नहीं है। रोज़मर्रा के किसी वाक्य के बारे में पूछें।'
+              : 'No conversation history yet. Start with a question about an everyday phrase.'}</p>}
           {messages.map((message) => <article key={message.id} className={`max-w-[95%] whitespace-pre-wrap rounded-2xl p-4 sm:max-w-[85%] ${message.role === 'user' ? 'ml-auto bg-cobalt text-white' : 'bg-cream text-slateink dark:bg-white/10 dark:text-white'}`}>
             <p className="text-xs font-bold opacity-70">{message.role === 'user' ? account.displayName : text.tutor}</p>
-            <p className="mt-2 leading-7">{message.content}</p>
-            {message.role === 'assistant' && czechLines(message.content) && <SpeakButtons text={czechLines(message.content)} />}
+            <p dir="auto" className="mt-2 leading-7">{message.content}</p>
+            {message.role === 'assistant' && spokenLines(message.content, target.code) && <SpeakButtons text={spokenLines(message.content, target.code)} />}
           </article>)}
         </div>
         <form className="mt-5 space-y-3" onSubmit={(event) => void submit(event)}>
           <label className="sr-only" htmlFor="tutor-message">{text.input}</label>
           <textarea
             id="tutor-message"
+            dir="auto"
             className="min-h-24 w-full rounded-2xl border border-slate-200 bg-white p-4 outline-none focus:border-cobalt dark:border-white/10 dark:bg-slateink"
             maxLength={2000}
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             placeholder={text.input}
           />
-          <button type="button" className="button-secondary" onClick={dictate}>{language === 'hi' ? 'चेक में बोलें' : 'Speak in Czech'}</button>
+          <button type="button" className="button-secondary" onClick={dictate}>{about(language === 'hi' ? 'चेक में बोलें' : 'Speak in Czech')}</button>
           <div className="flex flex-wrap justify-between gap-3">
             {conversationId !== null && <button type="button" className="button-secondary" onClick={() => void deleteConversation()}>{text.delete}</button>}
             <button className="button-primary ml-auto" type="submit" disabled={sending || !draft.trim()}>

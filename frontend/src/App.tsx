@@ -14,6 +14,8 @@ import Header from './Header'
 import Landing from './Landing'
 import { Backdrop } from './ui'
 import { Recorder, SpeakButtons } from './audio'
+import { LearningProvider, TargetProvider, useLearning, withQuery, type Target, languageName } from './learning'
+import { createRecognition } from './voice'
 
 type Pricing = {
   regionCode: string
@@ -23,7 +25,7 @@ type Pricing = {
 }
 
 function App() {
-  return <AuthProvider><LanguageProvider><AppContent /></LanguageProvider></AuthProvider>
+  return <AuthProvider><LanguageProvider><LearningProvider><AppContent /></LearningProvider></LanguageProvider></AuthProvider>
 }
 
 function AppContent() {
@@ -515,22 +517,24 @@ type LessonDetail = {
   sections: { id: number; sectionType: string; sortOrder: number; title: string; body: string }[]
   vocabulary: { id: number; czechText: string; audioUrl?: string | null; pronunciation: string; czechExample: string; primaryText: string; secondaryText: string }[]
   exercises: Exercise[]
+  target?: Target | null
 }
 
 function CourseCatalogue() {
   const { language, t } = useLanguage()
   const [courses, setCourses] = useState<CourseSummary[]>([])
   const [error, setError] = useState('')
+  const { query } = useLearning()
 
   useEffect(() => {
-    fetch(`/api/curriculum/courses?language=${language}`)
+    fetch(withQuery(`/api/curriculum/courses?language=${language}`, query))
       .then(async (response) => {
         if (!response.ok) throw new Error(`Could not load courses (${response.status}).`)
         return await response.json() as CourseSummary[]
       })
       .then(setCourses)
       .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : 'Could not load courses.'))
-  }, [language])
+  }, [language, query])
 
   return <main className="mx-auto min-h-[70vh] max-w-7xl px-5 py-12 sm:px-8 sm:py-16">
     <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
@@ -614,6 +618,11 @@ function LessonPlayer() {
   const [orderAnswers, setOrderAnswers] = useState<Record<number, string[]>>({})
   const [currentExerciseIndex, setCurrentExerciseIndex] = useState(0)
   const { account } = useAuth()
+  const { current } = useLearning()
+  const target = lesson?.target ?? current
+  const targetProps = { lang: target.code, dir: target.direction === 'RTL' ? 'rtl' as const : 'ltr' as const }
+  const joiner = target.wordSeparation === 'CHARACTERS' ? '' : ' '
+  const about = (text: string) => target.code === 'cs' ? text : text.replace(/Czech(?!Path)/g, languageName(target, language)).replace(/चेक/g, languageName(target, language))
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -703,30 +712,12 @@ function LessonPlayer() {
   }
 
   function startSpeaking(exercise: Exercise) {
-    const speechWindow = window as typeof window & {
-      SpeechRecognition?: new () => {
-        lang: string
-        interimResults: boolean
-        onresult: (event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void
-        onerror: () => void
-        start: () => void
-      }
-      webkitSpeechRecognition?: new () => {
-        lang: string
-        interimResults: boolean
-        onresult: (event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void
-        onerror: () => void
-        start: () => void
-      }
-    }
-    const Recognition = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition
-    if (!Recognition) {
+    const recognition = createRecognition(target.speechLocale)
+    if (!recognition) {
       setError('Speech recognition is not supported by this browser. Text comparison can still be used by typing the phrase.')
       return
     }
-    const recognition = new Recognition()
-    recognition.lang = 'cs-CZ'
-    recognition.interimResults = false
+    recognition.maxAlternatives = 1
     recognition.onresult = (event) => {
       const transcript = event.results[0]?.[0]?.transcript ?? ''
       setAnswers((current) => ({ ...current, [exercise.id]: transcript }))
@@ -740,7 +731,7 @@ function LessonPlayer() {
       <button type="button" className="inline-flex items-center gap-1 text-sm font-bold text-cobalt" onClick={() => navigate(-1)}><ChevronLeft size={16} aria-hidden="true" />{t("Back")}</button>
     </div>
     {error && <p role="alert" className="mt-6 rounded-2xl bg-rose-50 p-4 text-sm text-rose-700 dark:bg-rose-950/30 dark:text-rose-200">{error}{lesson === null && !account && <span className="block"><Link className="font-bold text-cobalt" to="/pricing">{t("View lifetime pricing")}</Link></span>}</p>}
-    {lesson && <>
+    {lesson && <TargetProvider target={lesson.target}>
       <article className="mt-6">
         <span className={`rounded-full px-3 py-1 text-xs font-black ${lesson.preview ? 'bg-emerald/10 text-emerald' : 'bg-cobalt/10 text-cobalt'}`}>{lesson.preview ? 'Free preview' : t("Lifetime lesson")}</span>
         <h1 className="mt-4 text-4xl font-bold">{lesson.title}</h1>
@@ -750,7 +741,7 @@ function LessonPlayer() {
       <div className="mt-8 space-y-5">
         {lesson.sections.map((section) => <section key={section.id} className="panel p-5 sm:p-7"><h2 className="text-xl font-bold">{section.title}</h2><p className="mt-3 whitespace-pre-wrap leading-7 text-slate-600 dark:text-slate-300">{section.body}</p></section>)}
       </div>
-      {lesson.vocabulary.length > 0 && <section className="mt-6 panel p-5 sm:p-7"><h2 className="text-xl font-black">{t("Vocabulary")}</h2><div className="mt-4 grid gap-3 sm:grid-cols-2">{lesson.vocabulary.map((word) => <article key={word.id} className="rounded-2xl bg-cream p-4 dark:bg-white/5"><p lang="cs" className="text-lg font-black">{word.czechText}</p><SpeakButtons text={word.czechText} />{word.audioUrl && <audio controls preload="none" src={word.audioUrl} className="mt-2 w-full" aria-label={word.czechText} />}{word.pronunciation && <p className="mt-1 text-xs text-slate-500">{word.pronunciation}</p>}<p className="mt-2 text-sm font-bold">{word.primaryText}</p>{word.secondaryText && <p className="mt-1 text-xs text-slate-500">{word.secondaryText}</p>}{word.czechExample && <p className="mt-3 text-sm italic text-slate-600 dark:text-slate-300">“{word.czechExample}”</p>}</article>)}</div></section>}
+      {lesson.vocabulary.length > 0 && <section className="mt-6 panel p-5 sm:p-7"><h2 className="text-xl font-black">{t("Vocabulary")}</h2><div className="mt-4 grid gap-3 sm:grid-cols-2">{lesson.vocabulary.map((word) => <article key={word.id} className="rounded-2xl bg-cream p-4 dark:bg-white/5"><p {...targetProps} className="text-lg font-black">{word.czechText}</p><SpeakButtons text={word.czechText} />{word.audioUrl && <audio controls preload="none" src={word.audioUrl} className="mt-2 w-full" aria-label={word.czechText} />}{word.pronunciation && <p className="mt-1 text-xs text-slate-500">{word.pronunciation}</p>}<p className="mt-2 text-sm font-bold">{word.primaryText}</p>{word.secondaryText && <p className="mt-1 text-xs text-slate-500">{word.secondaryText}</p>}{word.czechExample && <p dir="auto" className="mt-3 text-sm italic text-slate-600 dark:text-slate-300">“{word.czechExample}”</p>}</article>)}</div></section>}
       {lesson.exercises.length > 0 && <section className="panel mt-6 p-5 sm:p-7">
         <h2 className="text-xl font-black">{t("Check your understanding")}</h2>
         <div className="mt-3 flex items-center gap-3">
@@ -763,35 +754,35 @@ function LessonPlayer() {
           return <div key={exercise.id} className="reveal mt-5 rounded-2xl border border-slate-200 bg-white p-4 dark:border-indigo-300/15 dark:bg-slate-900/70 sm:p-6">
             <p className="text-xs font-bold capitalize text-cobalt">{exercise.exerciseType.toLowerCase().replaceAll('_', ' ')}</p>
             <p className="mt-2 text-lg font-bold">{exercise.promptText}</p>
-            {exercise.passage && <p lang="cs" className="mt-3 rounded-xl bg-cream p-4 leading-7 text-slateink">{exercise.passage}</p>}
-            {['MULTIPLE_CHOICE','CORRECT_SPELLING','GRAMMAR_CORRECTION','FILL_IN_THE_BLANKS'].includes(exercise.exerciseType) && exercise.promptCzech && <p lang="cs" className="mt-2 text-lg">{exercise.promptCzech}</p>}
-            {exercise.exerciseType === 'LISTENING_COMPREHENSION' && <SpeakButtons text={exercise.promptCzech} label={t('Play Czech audio')} />}
+            {exercise.passage && <p {...targetProps} className="mt-3 rounded-xl bg-cream p-4 leading-7 text-slateink">{exercise.passage}</p>}
+            {['MULTIPLE_CHOICE','CORRECT_SPELLING','GRAMMAR_CORRECTION','FILL_IN_THE_BLANKS'].includes(exercise.exerciseType) && exercise.promptCzech && <p {...targetProps} className="mt-2 text-lg">{exercise.promptCzech}</p>}
+            {exercise.exerciseType === 'LISTENING_COMPREHENSION' && <SpeakButtons text={exercise.promptCzech} label={about(t('Play Czech audio'))} />}
             {exercise.exerciseType === 'SPEAKING' && <><SpeakButtons text={exercise.promptCzech} /><Recorder /></>}
             {exercise.exerciseType === 'WORD_MATCHING' && <div className="mt-3 grid gap-3 sm:grid-cols-2">
               {exercise.options.map((czech) => <label key={czech} className="rounded-xl border border-slate-200 p-3 text-sm font-bold dark:border-white/10">
-                <span lang="cs">{czech}</span>
+                <span {...targetProps} className="block">{czech}</span>
                 <select aria-label={czech} className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 dark:border-white/10 dark:bg-slate-900" value={answers[exercise.id + '_' + czech] ?? ''} onChange={(event) => setAnswers((current) => ({ ...current, [exercise.id + '_' + czech]: event.target.value }))}>
                   <option value="">{t("Choose meaning")}</option>{(exercise.matchOptions ?? []).map((meaning) => <option key={meaning} value={meaning}>{meaning}</option>)}
                 </select>
               </label>)}
             </div>}
             {exercise.exerciseType === 'SENTENCE_ORDERING' && <div className="mt-3">
-              <div className="flex flex-wrap gap-2">{exercise.options.map((word, tile) => <button type="button" key={`${word}-${tile}`} disabled={(orderAnswers[exercise.id] ?? []).filter((item) => item === word).length >= exercise.options.filter((item) => item === word).length} className="rounded-xl border border-cobalt/20 bg-white px-3 py-2 font-bold text-slateink disabled:opacity-40" onClick={() => setOrderAnswers((current) => ({ ...current, [exercise.id]: [...(current[exercise.id] ?? []), word] }))}>{word}</button>)}</div>
-              <p className="mt-3 min-h-12 rounded-xl border border-slate-200 p-3">{(orderAnswers[exercise.id] ?? []).join(' ')}</p>
+              <div dir={targetProps.dir} className="flex flex-wrap gap-2">{exercise.options.map((word, tile) => <button type="button" key={`${word}-${tile}`} disabled={(orderAnswers[exercise.id] ?? []).filter((item) => item === word).length >= exercise.options.filter((item) => item === word).length} className="rounded-xl border border-cobalt/20 bg-white px-3 py-2 font-bold text-slateink disabled:opacity-40" onClick={() => setOrderAnswers((current) => ({ ...current, [exercise.id]: [...(current[exercise.id] ?? []), word] }))}>{word}</button>)}</div>
+              <p {...targetProps} className="mt-3 min-h-12 rounded-xl border border-slate-200 p-3">{(orderAnswers[exercise.id] ?? []).join(joiner)}</p>
               <button type="button" className="mt-2 text-sm font-bold text-rose-700" onClick={() => setOrderAnswers((current) => ({ ...current, [exercise.id]: [] }))}>{t("Clear sentence")}</button>
             </div>}
             {exercise.exerciseType === 'SENTENCE_CONSTRUCTION' && <div className="mt-3">
-              <div className="flex flex-wrap gap-2">{exercise.options.map((word, tile) => <button type="button" key={`${word}-${tile}`} disabled={(orderAnswers[exercise.id] ?? []).filter((item) => item === word).length >= exercise.options.filter((item) => item === word).length} className="rounded-xl border border-cobalt/20 bg-white px-3 py-2 font-bold text-slateink disabled:opacity-40" onClick={() => setOrderAnswers((current) => ({ ...current, [exercise.id]: [...(current[exercise.id] ?? []), word] }))}>{word}</button>)}</div>
-              <p className="mt-3 min-h-12 rounded-xl border border-slate-200 p-3">{(orderAnswers[exercise.id] ?? []).join(' ')}</p>
+              <div dir={targetProps.dir} className="flex flex-wrap gap-2">{exercise.options.map((word, tile) => <button type="button" key={`${word}-${tile}`} disabled={(orderAnswers[exercise.id] ?? []).filter((item) => item === word).length >= exercise.options.filter((item) => item === word).length} className="rounded-xl border border-cobalt/20 bg-white px-3 py-2 font-bold text-slateink disabled:opacity-40" onClick={() => setOrderAnswers((current) => ({ ...current, [exercise.id]: [...(current[exercise.id] ?? []), word] }))}>{word}</button>)}</div>
+              <p {...targetProps} className="mt-3 min-h-12 rounded-xl border border-slate-200 p-3">{(orderAnswers[exercise.id] ?? []).join(joiner)}</p>
               <button type="button" className="mt-2 text-sm font-bold text-rose-700" onClick={() => setOrderAnswers((current) => ({ ...current, [exercise.id]: [] }))}>{t("Clear sentence")}</button>
             </div>}
             {choiceTypes.includes(exercise.exerciseType) && <div className="mt-3 grid gap-2 sm:grid-cols-3">
-              {exercise.options.map((option) => <button type="button" key={option} onClick={() => setAnswers((current) => ({ ...current, [exercise.id]: option }))} className={`rounded-xl border px-4 py-3 text-sm font-bold ${answers[exercise.id] === option ? 'border-cobalt bg-cobalt text-white' : 'border-slate-200 bg-white dark:border-white/10 dark:bg-slate-900'}`}>{option}</button>)}
+              {exercise.options.map((option) => <button type="button" key={option} onClick={() => setAnswers((current) => ({ ...current, [exercise.id]: option }))} dir="auto" className={`rounded-xl border px-4 py-3 text-sm font-bold ${answers[exercise.id] === option ? 'border-cobalt bg-cobalt text-white' : 'border-slate-200 bg-white dark:border-white/10 dark:bg-slate-900'}`}>{option}</button>)}
             </div>}
-            {exercise.exerciseType === 'FILL_IN_THE_BLANKS' && <input className={inputClass} value={answers[exercise.id] ?? ''} onChange={(event) => setAnswers((current) => ({ ...current, [exercise.id]: event.target.value }))} aria-label={t('Fill the blank')} placeholder={t('Fill the blank')} />}
+            {exercise.exerciseType === 'FILL_IN_THE_BLANKS' && <input className={inputClass} {...targetProps} value={answers[exercise.id] ?? ''} onChange={(event) => setAnswers((current) => ({ ...current, [exercise.id]: event.target.value }))} aria-label={t('Fill the blank')} placeholder={t('Fill the blank')} />}
             {['TRANSLATION','CORRECT_SPELLING','GRAMMAR_CORRECTION','WRITING','SPEAKING'].includes(exercise.exerciseType) && <div className="mt-3">
               {exercise.exerciseType === 'SPEAKING' && <button type="button" className="button-secondary mb-3" onClick={() => startSpeaking(exercise)}>{t("Record speaking")}</button>}
-              <input className={inputClass} value={answers[exercise.id] ?? ''} onChange={(event) => setAnswers((current) => ({ ...current, [exercise.id]: event.target.value }))} lang="cs" aria-label={t('Type your answer in Czech')} placeholder={exercise.exerciseType === 'SPEAKING' ? t('Speech transcript appears here') : t('Type your answer in Czech')} />
+              <input className={inputClass} value={answers[exercise.id] ?? ''} onChange={(event) => setAnswers((current) => ({ ...current, [exercise.id]: event.target.value }))} {...targetProps} aria-label={about(t('Type your answer in Czech'))} placeholder={exercise.exerciseType === 'SPEAKING' ? t('Speech transcript appears here') : about(t('Type your answer in Czech'))} />
             </div>}
             {exercise.exerciseType === 'MULTIPLE_CHOICE' && exercise.options.length === 0 && <input className={inputClass} value={answers[exercise.id] ?? ''} onChange={(event) => setAnswers((current) => ({ ...current, [exercise.id]: event.target.value }))} />}
             <button type="button" className="button-primary mt-4 w-full" onClick={() => void submitExercise(exercise)}>{t("Check answer")}</button>
@@ -827,7 +818,7 @@ function LessonPlayer() {
         <p className="mt-2 text-sm text-white/80">{lesson.exercises.filter((exercise) => exerciseFeedback[exercise.id]?.correct).length} / {lesson.exercises.length} {t('answers correct')}</p>
       </div>}
       {lesson.exercises.length === 0 ? <p role="status" className="mt-6 rounded-2xl bg-amber/10 p-4 text-sm font-bold">{t('This lesson is still being written, so it cannot be completed yet.')}</p> : account ? <button type="button" className="button-primary mt-6 w-full" onClick={() => void completeLesson()} disabled={lesson.exercises.some((exercise) => !exerciseFeedback[exercise.id]?.correct)}>{t("Complete lesson")}</button> : <div className="mt-6"><Link to="/login" className="button-primary w-full text-center">{t("Sign in to save progress")}</Link></div>}
-    </>}
+    </TargetProvider>}
   </main>
 }
 

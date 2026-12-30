@@ -3,10 +3,12 @@ import { Link, NavLink, useLocation } from 'react-router-dom'
 import { BookOpen, Globe2, Menu, Moon, Sun, UserRound, X } from 'lucide-react'
 import { apiRequest, useAuth } from './auth'
 import { useLanguage, type TeachingLanguage } from './i18n'
+import { languageName, useLearning, useTarget } from './learning'
 
 export default function Header({ dark, toggleTheme }: { dark: boolean; toggleTheme: () => void }) {
   const { language, setLanguage, t } = useLanguage()
   const { account, logout } = useAuth()
+  const { about } = useTarget()
   const { pathname } = useLocation()
   const [menuOpen, setMenuOpen] = useState(false)
   const [logoutError, setLogoutError] = useState('')
@@ -35,7 +37,7 @@ export default function Header({ dark, toggleTheme }: { dark: boolean; toggleThe
 
   const study: [string, string][] = [
     ['/dashboard', t('Dashboard')], ['/courses', t('Courses')], ['/flashcards', t('Flashcards')],
-    ['/voice', t('Voice practice')], ['/tutor', t('Czech tutor')], ...(admin ? [['/admin', 'Admin'] as [string, string]] : []),
+    ['/voice', t('Voice practice')], ['/tutor', about(t('Czech tutor'))], ...(admin ? [['/admin', 'Admin'] as [string, string]] : []),
   ]
   const visitor: [string, string][] = [['/', t('Learn')], ['/courses', t('Courses')], ['/pricing', t('Pricing')]]
   const link = ({ isActive }: { isActive: boolean }) => `nav-link ${isActive ? 'nav-active' : ''}`
@@ -59,6 +61,7 @@ export default function Header({ dark, toggleTheme }: { dark: boolean; toggleThe
         {!account && <a href="/#how" className="nav-link">{t('How it works')}</a>}
       </nav>
       <div className={`hidden items-center gap-3 ${wide}`}>
+        <LearningSelect />
         <LanguageSelect language={language} onChange={setLanguage} />
         {themeButton}
         {account ? <>
@@ -82,7 +85,7 @@ export default function Header({ dark, toggleTheme }: { dark: boolean; toggleThe
         {(account ? [...study, ['/profile', t('Profile')] as [string, string], ['/pricing', t('Pricing')] as [string, string]] : visitor).map(([to, label]) =>
           <NavLink key={to} to={to} end={to === '/'} onClick={() => setMenuOpen(false)} className={({ isActive }) => `rounded-lg px-3 py-3 font-semibold ${isActive ? 'bg-cobalt/10 text-cobalt' : ''}`}>{label}</NavLink>)}
         <a onClick={() => setMenuOpen(false)} href="/#how" className="rounded-lg px-3 py-3 font-semibold">{t('How it works')}</a>
-        <div className="my-3"><LanguageSelect language={language} onChange={setLanguage} /></div>
+        <div className="my-3 flex flex-wrap gap-2"><LearningSelect /><LanguageSelect language={language} onChange={setLanguage} /></div>
         {account
           ? <button type="button" className="button-secondary w-full" onClick={() => void handleLogout()}>{t('Sign out')}</button>
           : <div className="grid gap-2">
@@ -92,6 +95,20 @@ export default function Header({ dark, toggleTheme }: { dark: boolean; toggleThe
       </div>
     </nav>}
   </header>
+}
+
+/** Shown once there is more than one language to study. */
+function LearningSelect() {
+  const { languages, current, choose } = useLearning()
+  const { language, t } = useLanguage()
+  if (languages.length < 2) return null
+  return <label className="inline-flex items-center gap-2 rounded-lg border border-cobalt/40 bg-white px-3 py-2 text-sm font-semibold dark:bg-white/5">
+    <span aria-hidden="true">{current.flag}</span>
+    <span className="sr-only">{t('Learning language')}</span>
+    <select aria-label="Learning language" value={current.code} onChange={(event) => void choose(event.target.value)} className="max-w-32 cursor-pointer bg-transparent outline-none dark:[color-scheme:dark]">
+      {languages.map((item) => <option key={item.code} value={item.code}>{languageName(item, language)}</option>)}
+    </select>
+  </label>
 }
 
 function LanguageSelect({ language, onChange }: { language: TeachingLanguage; onChange: (language: TeachingLanguage) => void }) {
