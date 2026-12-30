@@ -3,30 +3,132 @@
 @tailwind utilities;
 
 :root {
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --ground: #f4f5fc;
+  --ink: #0b1026;
+  --panel: rgba(255, 255, 255, 0.86);
+  --panel-line: rgba(24, 32, 88, 0.1);
+  --spot: rgba(91, 84, 232, 0.11);
+  --quick: 160ms;
+  --calm: 320ms;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  font-optical-sizing: auto;
 }
 
-html { scroll-behavior: smooth; }
-body { margin: 0; min-width: 320px; }
-button, select { font: inherit; }
+.dark {
+  --ground: #070b1a;
+  --ink: #eef0ff;
+  --panel: rgba(18, 25, 56, 0.72);
+  --panel-line: rgba(165, 180, 252, 0.14);
+  --spot: rgba(129, 140, 248, 0.17);
+  color-scheme: dark;
+}
+
+@layer base {
+  html { scroll-behavior: smooth; }
+  body { margin: 0; min-width: 320px; background: var(--ground); color: var(--ink); }
+  button, select { font: inherit; }
+  h1, h2 { @apply font-display; letter-spacing: -0.015em; }
+  :focus-visible { outline: 3px solid #22d3ee; outline-offset: 2px; }
+}
 
 @layer components {
   .button-primary {
-    @apply rounded-2xl bg-cobalt px-6 py-3.5 font-extrabold text-white shadow-lg shadow-cobalt/20 transition hover:-translate-y-0.5 hover:bg-blue-700 focus:outline-none focus:ring-4 focus:ring-cobalt/25;
+    @apply rounded-xl px-6 py-3.5 font-bold text-white shadow-glow transition focus:outline-none focus-visible:ring-4 focus-visible:ring-aqua/50 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none;
+    background: linear-gradient(115deg, #4f46e5, #7445e0 100%);
   }
+  .button-primary:enabled:hover, a.button-primary:hover { filter: brightness(1.14); transform: translateY(-1px); }
+  .button-primary:enabled:active { transform: translateY(0); }
   .button-secondary {
-    @apply rounded-2xl border border-slate-200 bg-white px-6 py-3.5 font-extrabold text-slateink transition hover:border-cobalt/40 hover:bg-cobalt/5 focus:outline-none focus:ring-4 focus:ring-cobalt/15 dark:border-white/15 dark:bg-white/5 dark:text-white dark:hover:bg-white/10;
+    @apply rounded-xl border border-slate-300/80 bg-white px-6 py-3.5 font-bold text-slateink transition hover:border-cobalt/60 hover:bg-cobalt/5 focus:outline-none focus-visible:ring-4 focus-visible:ring-aqua/50 disabled:cursor-not-allowed disabled:opacity-45 dark:border-indigo-300/20 dark:bg-white/5 dark:text-white dark:hover:border-indigo-300/50 dark:hover:bg-white/10;
   }
   .icon-button {
-    @apply grid h-10 w-10 place-items-center rounded-xl text-slate-600 transition hover:bg-slate-100 focus:outline-none focus:ring-4 focus:ring-cobalt/20 dark:text-slate-200 dark:hover:bg-white/10;
+    @apply grid h-10 w-10 shrink-0 place-items-center rounded-lg text-slate-600 transition hover:bg-slate-200/70 focus:outline-none focus-visible:ring-4 focus-visible:ring-aqua/50 dark:text-slate-200 dark:hover:bg-white/10;
   }
   .nav-link {
-    @apply text-sm font-bold text-slate-600 transition hover:text-cobalt dark:text-slate-300 dark:hover:text-white;
+    @apply whitespace-nowrap text-sm font-semibold text-slate-600 transition hover:text-cobalt dark:text-slate-300 dark:hover:text-white;
   }
-  .nav-active { @apply text-cobalt dark:text-white; }
+  .nav-active { @apply text-cobalt dark:text-white; text-decoration: underline 2px #22d3ee; text-underline-offset: 10px; }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--panel-line);
+    border-radius: 1.25rem;
+    @apply shadow-card;
+  }
+  /* A soft light that follows the pointer. Only mouse and trackpad users see it. */
+  .spotlight { position: relative; isolation: isolate; transition: border-color var(--calm); }
+  .spotlight::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: radial-gradient(380px circle at var(--mx, 50%) var(--my, 0%), var(--spot), transparent 68%);
+    opacity: 0;
+    transition: opacity var(--calm);
+    pointer-events: none;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .spotlight:hover { border-color: rgba(129, 140, 248, 0.5); }
+    .spotlight:hover::after { opacity: 1; }
+  }
+}
+
+/* Keep small coloured text readable on both grounds. */
+.text-slate-500 { color: #55607a; }
+.text-cobalt { color: #443cc9; }
+.text-emerald { color: #047857; }
+.dark .text-emerald { color: #6ee7b7; }
+.dark .text-cobalt { color: #aab4ff; }
+.dark .hover\:text-cobalt:hover { color: #c7ceff; }
+.dark .text-slate-500 { color: #9ea8cf; }
+.dark .text-amber-700 { color: #fcd34d; }
+.dark .text-rose-700 { color: #fda4af; }
+
+/* ---------- Night sky behind every page ---------- */
+.sky { position: fixed; inset: 0; z-index: -10; overflow: hidden; pointer-events: none; }
+.sky-aurora, .sky-stars, .sky-light { position: absolute; inset: -10%; }
+.sky-aurora {
+  background:
+    radial-gradient(48% 38% at 82% 8%, rgba(110, 90, 245, 0.16), transparent 70%),
+    radial-gradient(40% 34% at 8% 26%, rgba(34, 211, 238, 0.09), transparent 70%),
+    radial-gradient(55% 40% at 50% 104%, rgba(139, 92, 246, 0.11), transparent 70%);
+}
+.dark .sky-aurora {
+  background:
+    radial-gradient(48% 38% at 82% 8%, rgba(99, 77, 240, 0.34), transparent 70%),
+    radial-gradient(40% 34% at 8% 26%, rgba(34, 211, 238, 0.13), transparent 70%),
+    radial-gradient(55% 40% at 50% 104%, rgba(139, 92, 246, 0.2), transparent 70%);
+}
+.sky-stars { display: none; }
+.dark .sky-stars {
+  display: block;
+  background-image:
+    radial-gradient(1px 1px at 20px 34px, rgba(255, 255, 255, 0.55), transparent),
+    radial-gradient(1px 1px at 130px 180px, rgba(199, 210, 254, 0.5), transparent),
+    radial-gradient(1.5px 1.5px at 238px 92px, rgba(165, 243, 252, 0.45), transparent),
+    radial-gradient(1px 1px at 305px 260px, rgba(255, 255, 255, 0.35), transparent);
+  background-size: 347px 313px;
+  transform: translate3d(calc(var(--px, 0) * -14px), calc(var(--py, 0) * -14px), 0);
+}
+.sky-light {
+  inset: 0;
+  opacity: 0;
+  background: radial-gradient(520px circle at var(--lx, 50%) var(--ly, 30%), var(--spot), transparent 70%);
+  transition: opacity 600ms;
+}
+.sky.has-pointer .sky-light { opacity: 0.6; }
+/* Only welcome pages drift; study pages stay still. */
+.sky.is-lively .sky-aurora { animation: aurora 26s ease-in-out infinite alternate; }
+
+@keyframes aurora { to { transform: translate3d(-3%, 2.5%, 0) scale(1.08); } }
+@keyframes arrive { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+.page { animation: arrive var(--calm) ease-out; }
+.reveal { animation: rise var(--calm) ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
 }

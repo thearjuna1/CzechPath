@@ -8,6 +8,7 @@ import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -33,13 +34,15 @@ public class TutorController {
     }
 
     @GetMapping("/usage")
-    public TutorDtos.Usage usage(Authentication authentication) {
-        return service.usage(authentication);
+    public TutorDtos.Usage usage(@RequestParam(required = false) String target,
+                                 Authentication authentication) {
+        return service.usage(authentication, target);
     }
 
     @GetMapping("/conversations")
-    public List<Conversation> conversations(Authentication authentication) {
-        return service.conversations(authentication);
+    public List<Conversation> conversations(@RequestParam(required = false) String target,
+                                            Authentication authentication) {
+        return service.conversations(authentication, target);
     }
 
     @GetMapping("/conversations/{id}/messages")

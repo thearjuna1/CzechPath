@@ -4,14 +4,20 @@ import json
 import sys
 
 second_set = len(sys.argv) > 1
-L = importlib.import_module(sys.argv[1] if second_set else 'content_b').L
+module = importlib.import_module(sys.argv[1] if second_set else 'content_b')
+L = module.L
+# Draft sets bring their own courses and stay hidden until an administrator publishes them.
+COURSES = getattr(module, 'COURSES', [])
+PUBLISHED = 'TRUE' if getattr(module, 'PUBLISHED', True) else 'FALSE'
 
 HI = {'Four':'चार','Ten':'दस','Cheap':'सस्ता','Fresh':'ताज़ा','Never':'कभी नहीं','Maybe later':'शायद बाद में',
       'Appointment':'मुलाक़ात का समय','Medicine':'दवा','Advantage':'लाभ','Reason':'कारण','Evidence':'प्रमाण',
       'Solution':'समाधान','Receipt':'रसीद','Discount':'छूट',
       'Tea':'चाय','Sugar':'चीनी','Monday':'सोमवार','Sunday':'रविवार','To cook':'खाना पकाना','To return':'लौटना',
       'Ticket':'टिकट','Platform':'प्लेटफ़ॉर्म','Yesterday':'बीता हुआ कल','Weekend':'सप्ताहांत','Signature':'हस्ताक्षर',
-      'Form':'फ़ॉर्म','Rest':'आराम','Stress':'तनाव','Source':'स्रोत','Claim':'दावा','Meeting':'बैठक','Kind regards':'सादर'}
+      'Form':'फ़ॉर्म',
+      'Time limit':'समय-सीमा','Application, request':'आवेदन','Publication':'प्रकाशन','Municipal assembly':'नगर परिषद',
+      'So to speak':'यूँ कहें कि','Judging by':'के आधार पर अनुमान से','Nevertheless':'फिर भी','At the very least':'कम से कम','Rest':'आराम','Stress':'तनाव','Source':'स्रोत','Claim':'दावा','Meeting':'बैठक','Kind regards':'सादर'}
 TYPES = dict(MC='MULTIPLE_CHOICE', TR='TRANSLATION', FB='FILL_IN_THE_BLANKS', WM='WORD_MATCHING',
              SO='SENTENCE_ORDERING', SC='SENTENCE_CONSTRUCTION', LC='LISTENING_COMPREHENSION',
              CS='CORRECT_SPELLING', VR='VOCABULARY_RECALL', GC='GRAMMAR_CORRECTION',
@@ -96,12 +102,19 @@ if not second_set:
            "WHEN 'CORRECT_SPELLING' THEN 'Dekuji' WHEN 'GRAMMAR_CORRECTION' THEN 'Děkuji za pomoz' ELSE '' END "
            "WHERE l.slug='hello-and-polite-words' AND e.exercise_type IN "
            "('MULTIPLE_CHOICE','TRANSLATION','CORRECT_SPELLING','GRAMMAR_CORRECTION','WORD_MATCHING','VOCABULARY_RECALL','READING_COMPREHENSION','WRITING','SENTENCE_CONSTRUCTION');"]
+for slug, level, order, en_t, hi_t, en_d, hi_d in COURSES:
+    out.append(f"INSERT INTO courses (slug,cefr_code,sort_order,published,language_id) VALUES ({q(slug)},{q(level)},{order},{PUBLISHED},1);")
+    out.append("SET @course=LAST_INSERT_ID();")
+    out.append(f"INSERT INTO course_translations (course_id,language_code,title,description) VALUES (@course,'en',{q(en_t)},{q(en_d)}),(@course,'hi',{q(hi_t)},{q(hi_d)});")
+    out.append(f"INSERT INTO units (course_id,slug,sort_order,published) VALUES (@course,{q(slug + '-unit-1')},0,TRUE);")
+    out.append("SET @unit=LAST_INSERT_ID();")
+    out.append(f"INSERT INTO unit_translations (unit_id,language_code,title,description) VALUES (@unit,'en',{q(en_t)},{q(en_d)}),(@unit,'hi',{q(hi_t)},{q(hi_d)});")
 for lesson in L:
     slug = lesson['slug']
     if lesson.get('new'):
         course, order, minutes, en_t, hi_t, en_o, hi_o = lesson['new']
         out.append(f"INSERT INTO lessons (unit_id,slug,sort_order,is_preview,published,estimated_minutes) "
-                   f"SELECT u.id,{q(slug)},{order},FALSE,TRUE,{minutes} FROM units u JOIN courses c ON c.id=u.course_id WHERE c.slug={q(course)};")
+                   f"SELECT u.id,{q(slug)},{order},FALSE,{PUBLISHED},{minutes} FROM units u JOIN courses c ON c.id=u.course_id WHERE c.slug={q(course)};")
         for lang, title, objective in (('en', en_t, en_o), ('hi', hi_t, hi_o)):
             out.append(f"INSERT INTO lesson_translations (lesson_id,language_code,title,objective,summary) "
                        f"SELECT id,'{lang}',{q(title)},{q(objective)},NULL FROM lessons WHERE slug={q(slug)};")

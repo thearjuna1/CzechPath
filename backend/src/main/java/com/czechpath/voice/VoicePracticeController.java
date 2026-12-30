@@ -29,13 +29,14 @@ public class VoicePracticeController {
             @RequestParam(required = false) String language,
             @RequestParam(defaultValue = "50") int limit,
             @RequestParam(required = false) String level,
+            @RequestParam(required = false) String target,
             Authentication authentication) {
-        return service.prompts(authentication, language, limit, level);
+        return service.prompts(authentication, language, limit, level, target);
     }
 
     @GetMapping("/stats")
-    public Stats stats(Authentication authentication) {
-        return service.stats(authentication);
+    public Stats stats(@RequestParam(required = false) String target, Authentication authentication) {
+        return service.stats(authentication, target);
     }
 
     @PostMapping("/practice/{vocabularyId}")

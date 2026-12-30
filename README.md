@@ -1,6 +1,6 @@
 # CzechPath
 
-**Your journey to Czech fluency.** CzechPath is a mobile-first Czech-learning platform planned for English- and Hindi-speaking learners, from pre-beginner (A0) through B2.
+**Your journey to Czech fluency.** CzechPath is a mobile-first Czech-learning platform planned for English- and Hindi-speaking learners, from pre-beginner (A0) through B2, plus short C1 and C2 courses. Administrators can add further learning languages.
 
 > CzechPath is a learning platform and does not issue an official government CEFR certificate.
 
@@ -51,6 +51,32 @@ When the backend runs directly on the same host as Ollama, the default endpoint 
 ## Curriculum
 
 Twenty-five starter lessons (five per level, A0 to B2) with English and Hindi support. This is a starter curriculum, not a complete course for each level, and the Czech and Hindi text has not been reviewed by native speakers.
+
+## Learning languages
+
+Czech is the built-in language. Each course belongs to a language, and its units, lessons and exercises follow it. The learning language (Czech, German and so on) is separate from the explanation language (English or Hindi).
+
+To add a language, open `/admin`:
+
+1. **Languages**: add it, with its script, text direction, speech locale and how words are separated. It starts hidden.
+2. **Courses**: create a course for one of its levels and publish it.
+3. **Lessons**: add a lesson with at least one exercise and publish it.
+4. **Languages**: tick **Visible to learners**.
+
+Each language keeps its own progress, XP and streak, and XP also counts towards an overall total. One lifetime purchase covers every language. A language can be deleted only while no learner has data in it; otherwise it can be hidden. Czech cannot be deleted or hidden. API calls take `target=<code>`; without it, the learner's saved language applies, and Czech for visitors.
+
+## Upgrading an existing database
+
+Migrations V22 to V24 run on startup. V22 marks existing courses and learner data as Czech. V23 adds C1 and C2 lessons and V24 publishes them. MySQL cannot roll back most schema changes, so **take a database backup first**.
+
+## What is incomplete
+
+- C1 and C2 have only a few drafted lessons, not a full course. They are published but have not been reviewed by a native Czech speaker.
+- No other language has course content; tests add sample lessons to check that the system works.
+- Explanations and the interface are available in English and Hindi only.
+- Tutor answers from a real local model have not been tested for any language.
+- Speech depends on the voices installed in the learner's browser.
+- The redesign and language screens have not been tried on real phones.
 
 ## Voice and tutor limits
 

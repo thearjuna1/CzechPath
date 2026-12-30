@@ -15,11 +15,12 @@ public final class TutorDtos {
             @NotBlank @Size(max = 2000) String message,
             @Pattern(regexp = "en|hi") String teachingLanguage,
             @Size(max = 32) String scenario,
-            @Pattern(regexp = "A0|A1|A2|B1|B2") String level) {
+            @Pattern(regexp = "A0|A1|A2|B1|B2|C1|C2") String level,
+            @Size(max = 16) String targetLanguage) {
     }
 
     public record Conversation(long id, String title, String teachingLanguage, Instant updatedAt, long version,
-                               String scenario, String level) {
+                               String scenario, String level, String targetLanguage) {
     }
 
     public record Message(long id, String role, String content, Instant createdAt) {

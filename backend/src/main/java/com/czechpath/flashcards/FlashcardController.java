@@ -29,13 +29,15 @@ public class FlashcardController {
             @RequestParam(defaultValue = "20") int limit,
             @RequestParam(required = false) String language,
             @RequestParam(defaultValue = "due") String view,
+            @RequestParam(required = false) String target,
             Authentication authentication) {
-        return service.cards(authentication, limit, language, view);
+        return service.cards(authentication, limit, language, view, target);
     }
 
     @GetMapping("/stats")
-    public FlashcardStats stats(Authentication authentication) {
-        return service.stats(authentication);
+    public FlashcardStats stats(@RequestParam(required = false) String target,
+                                Authentication authentication) {
+        return service.stats(authentication, target);
     }
 
     @PostMapping("/{vocabularyId}/review")

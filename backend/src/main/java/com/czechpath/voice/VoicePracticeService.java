@@ -11,6 +11,9 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
+import com.czechpath.language.LanguageService;
+import com.czechpath.language.LearningLanguage;
+import com.czechpath.language.TextRules;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -23,14 +26,17 @@ import org.springframework.web.server.ResponseStatusException;
 public class VoicePracticeService {
     private final JdbcTemplate jdbc;
 
-    public VoicePracticeService(JdbcTemplate jdbc) {
+    private final LanguageService languages;
+
+    public VoicePracticeService(JdbcTemplate jdbc, LanguageService languages) {
         this.jdbc = jdbc;
+        this.languages = languages;
     }
 
     public List<Prompt> prompts(Authentication authentication, String language, int limit,
-                                String level) {
+                                String level, String target) {
         String cefr = level == null ? "" : level;
-        if (!cefr.isEmpty() && !cefr.matches("A0|A1|A2|B1|B2")) {
+        if (!cefr.isEmpty() && !cefr.matches("A0|A1|A2|B1|B2|C1|C2")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown level.");
         }
         long userId = requireUser(authentication);
@@ -43,13 +49,14 @@ public class VoicePracticeService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Language must be en or hi.");
         }
         boolean premiumAccess = hasPremiumAccess(userId, authentication);
+        long learning = languages.resolve(authentication, target).id();
         return jdbc.query("""
                 SELECT v.id,v.czech_text,v.pronunciation,v.czech_example,
                        vt.primary_text,lt.title
                 FROM vocabulary v
                 JOIN lessons l ON l.id=v.lesson_id AND l.published=TRUE
                 JOIN units u ON u.id=l.unit_id AND u.published=TRUE
-                JOIN courses c ON c.id=u.course_id AND c.published=TRUE
+                JOIN courses c ON c.id=u.course_id AND c.published=TRUE AND c.language_id=?
                 JOIN vocabulary_translations vt
                   ON vt.vocabulary_id=v.id AND vt.language_code=?
                 JOIN lesson_translations lt
@@ -64,11 +71,12 @@ public class VoicePracticeService {
                 rs.getLong("id"), fixUtf8(rs.getString("czech_text")),
                 rs.getString("pronunciation"), fixUtf8(rs.getString("czech_example")),
                 fixUtf8(rs.getString("primary_text")), fixUtf8(rs.getString("title"))),
-                teachingLanguage, teachingLanguage, premiumAccess, userId, cefr, cefr, limit);
+                learning, teachingLanguage, teachingLanguage, premiumAccess, userId, cefr, cefr, limit);
     }
 
-    public Stats stats(Authentication authentication) {
+    public Stats stats(Authentication authentication, String target) {
         long userId = requireUser(authentication);
+        long learning = languages.resolve(authentication, target).id();
         boolean premiumAccess = hasPremiumAccess(userId, authentication);
         return jdbc.query("""
                 SELECT COUNT(*) total_attempts,
@@ -78,7 +86,7 @@ public class VoicePracticeService {
                 JOIN vocabulary v ON v.id=a.vocabulary_id
                 JOIN lessons l ON l.id=v.lesson_id AND l.published=TRUE
                 JOIN units u ON u.id=l.unit_id AND u.published=TRUE
-                JOIN courses c ON c.id=u.course_id AND c.published=TRUE
+                JOIN courses c ON c.id=u.course_id AND c.published=TRUE AND c.language_id=?
                 WHERE a.user_id=? AND
                   (l.is_preview=TRUE OR ?=TRUE OR EXISTS (
                     SELECT 1 FROM access_entitlements ae
@@ -90,7 +98,7 @@ public class VoicePracticeService {
             }
             return new Stats(rs.getInt("total_attempts"), rs.getInt("matching_attempts"),
                     rs.getInt("practiced_words"));
-        }, userId, premiumAccess, userId);
+        }, learning, userId, premiumAccess, userId);
     }
 
     @Transactional
@@ -98,14 +106,16 @@ public class VoicePracticeService {
                                     AttemptRequest request) {
         long userId = requireUser(authentication);
         PromptTarget target = jdbc.query("""
-                SELECT v.czech_text,l.is_preview
+                SELECT v.czech_text,l.is_preview,c.language_id
                 FROM vocabulary v
                 JOIN lessons l ON l.id=v.lesson_id AND l.published=TRUE
                 JOIN units u ON u.id=l.unit_id AND u.published=TRUE
                 JOIN courses c ON c.id=u.course_id AND c.published=TRUE
+                JOIN languages g ON g.id=c.language_id AND (g.published=TRUE OR ?)
                 WHERE v.id=?
                 """, rs -> rs.next() ? new PromptTarget(rs.getString("czech_text"),
-                rs.getBoolean("is_preview")) : null, vocabularyId);
+                rs.getBoolean("is_preview"), rs.getLong("language_id")) : null,
+                LanguageService.isAdmin(authentication), vocabularyId);
         if (target == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Pronunciation prompt not found.");
         }
@@ -114,7 +124,10 @@ public class VoicePracticeService {
                     "This pronunciation prompt requires lifetime access.");
         }
         String expectedText = target.czechText();
-        boolean matches = normalize(request.transcript()).equals(normalize(expectedText));
+        LearningLanguage learning = languages.byId(target.languageId());
+        boolean matches = TextRules.normalize(request.transcript(), learning.locale(),
+                        learning.joinsWithoutSpaces(), false)
+                .equals(TextRules.normalize(expectedText, learning.locale(), learning.joinsWithoutSpaces(), false));
         Timestamp now = Timestamp.valueOf(LocalDateTime.now(ZoneOffset.UTC));
         try {
             jdbc.update("""
@@ -140,29 +153,25 @@ public class VoicePracticeService {
     }
 
     public static String normalize(String value) {
-        if (value == null) {
-            return "";
-        }
-        String normalized = Normalizer.normalize(value.strip(), Normalizer.Form.NFC)
-                .toLowerCase(Locale.ROOT)
-                .replaceAll("\\p{P}+$", "")
-                .replaceAll("\\s+", " ");
-        return Normalizer.normalize(normalized, Normalizer.Form.NFC);
+        return TextRules.normalize(value, Locale.ROOT, false, false);
     }
 
     private AttemptResponse response(long userId, long vocabularyId, boolean matches,
                                      String expectedText, boolean idempotent) {
-        int total = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM voice_practice_attempts WHERE user_id=?
-                """, Integer.class, userId);
-        int matching = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM voice_practice_attempts
-                WHERE user_id=? AND text_match=TRUE
-                """, Integer.class, userId);
-        int practicedWords = jdbc.queryForObject("""
-                SELECT COUNT(DISTINCT vocabulary_id)
-                FROM voice_practice_attempts WHERE user_id=?
-                """, Integer.class, userId);
+        String ofLanguage = """
+                 FROM voice_practice_attempts a
+                JOIN vocabulary v ON v.id=a.vocabulary_id JOIN lessons l ON l.id=v.lesson_id
+                JOIN units u ON u.id=l.unit_id JOIN courses c ON c.id=u.course_id
+                WHERE a.user_id=? AND c.language_id=(SELECT c2.language_id FROM vocabulary v2
+                  JOIN lessons l2 ON l2.id=v2.lesson_id JOIN units u2 ON u2.id=l2.unit_id
+                  JOIN courses c2 ON c2.id=u2.course_id WHERE v2.id=?)
+                """;
+        int total = jdbc.queryForObject("SELECT COUNT(*)" + ofLanguage,
+                Integer.class, userId, vocabularyId);
+        int matching = jdbc.queryForObject("SELECT COUNT(*)" + ofLanguage + " AND a.text_match=TRUE",
+                Integer.class, userId, vocabularyId);
+        int practicedWords = jdbc.queryForObject("SELECT COUNT(DISTINCT a.vocabulary_id)" + ofLanguage,
+                Integer.class, userId, vocabularyId);
         return new AttemptResponse(vocabularyId, matches, fixUtf8(expectedText),
                 matching, total, practicedWords, idempotent);
     }
@@ -212,6 +221,6 @@ public class VoicePracticeService {
         return repaired.indexOf('\uFFFD') >= 0 ? value : repaired;
     }
 
-    private record PromptTarget(String czechText, boolean preview) {
+    private record PromptTarget(String czechText, boolean preview, long languageId) {
     }
 }

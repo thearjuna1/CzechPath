@@ -6,7 +6,7 @@ export type RecognitionErrorEvent = {
   error: string
 }
 
-export type CzechRecognition = {
+export type SpeechRecognizer = {
   lang: string
   interimResults: boolean
   maxAlternatives: number
@@ -18,39 +18,42 @@ export type CzechRecognition = {
 }
 
 type VoiceWindow = Window & {
-  SpeechRecognition?: new () => CzechRecognition
-  webkitSpeechRecognition?: new () => CzechRecognition
+  SpeechRecognition?: new () => SpeechRecognizer
+  webkitSpeechRecognition?: new () => SpeechRecognizer
 }
 
-export function getCzechVoices(): SpeechSynthesisVoice[] {
+export function getVoices(locale = 'cs-CZ'): SpeechSynthesisVoice[] {
   const synthesis = window.speechSynthesis
   if (!synthesis || typeof synthesis.getVoices !== 'function') return []
-  return synthesis.getVoices()
-    .filter((voice) => voice.lang.toLowerCase().startsWith('cs'))
+  return synthesis.getVoices().filter((voice) => matches(voice, locale))
 }
 
-export function speakCzech(text: string, voice: SpeechSynthesisVoice, rate = 1): void {
+function matches(voice: SpeechSynthesisVoice, locale: string) {
+  return voice.lang.toLowerCase().startsWith(locale.split('-')[0].toLowerCase())
+}
+
+export function speakText(text: string, voice: SpeechSynthesisVoice, rate = 1, locale = 'cs-CZ'): void {
   const synthesis = window.speechSynthesis
   if (!synthesis || typeof SpeechSynthesisUtterance === 'undefined') {
     throw new Error('Speech playback is not supported by this browser.')
   }
-  if (!voice.lang.toLowerCase().startsWith('cs')) {
-    throw new Error('Choose a browser voice that supports Czech.')
+  if (!matches(voice, locale)) {
+    throw new Error('Choose a browser voice that supports this language.')
   }
   const utterance = new SpeechSynthesisUtterance(text)
-  utterance.lang = 'cs-CZ'
+  utterance.lang = locale
   utterance.voice = voice
   utterance.rate = rate
   synthesis.cancel()
   synthesis.speak(utterance)
 }
 
-export function createCzechRecognition(): CzechRecognition | null {
+export function createRecognition(locale = 'cs-CZ'): SpeechRecognizer | null {
   const voiceWindow = window as VoiceWindow
   const Recognition = voiceWindow.SpeechRecognition ?? voiceWindow.webkitSpeechRecognition
   if (!Recognition) return null
   const recognition = new Recognition()
-  recognition.lang = 'cs-CZ'
+  recognition.lang = locale
   recognition.interimResults = false
   recognition.maxAlternatives = 3
   return recognition

@@ -24,9 +24,9 @@ class CurriculumPublicApiTest {
 
     @Test
     void returnsEnglishCourseCatalogue() throws Exception {
-        given(service.courses("en")).willReturn(List.of(
+        given(service.courses("en", null, null)).willReturn(List.of(
                 new CourseSummary(1, "a0-first-steps", "A0", 0,
-                        "A0 - First Steps", "Learn introductory Czech.")));
+                        "A0 - First Steps", "Learn introductory Czech.", "cs")));
 
         mockMvc.perform(get("/api/curriculum/courses").param("language", "en"))
                 .andExpect(status().isOk())
@@ -36,9 +36,9 @@ class CurriculumPublicApiTest {
 
     @Test
     void returnsHindiCourseCatalogue() throws Exception {
-        given(service.courses("hi")).willReturn(List.of(
+        given(service.courses("hi", null, null)).willReturn(List.of(
                 new CourseSummary(1, "a0-first-steps", "A0", 0,
-                        "A0 - पहली बातें", "साधारण चेक सीखें।")));
+                        "A0 - पहली बातें", "साधारण चेक सीखें।", "cs")));
 
         mockMvc.perform(get("/api/curriculum/courses").param("language", "hi"))
                 .andExpect(status().isOk())

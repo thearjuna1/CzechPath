@@ -18,6 +18,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import com.czechpath.gamification.GamificationService;
+import com.czechpath.language.LanguageService;
+import com.czechpath.language.LearningLanguage;
+import com.czechpath.language.TextRules;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import java.sql.PreparedStatement;
@@ -29,38 +32,41 @@ public class CurriculumService {
     private final ObjectMapper objectMapper;
     private final GamificationService gamificationService;
 
+    private final LanguageService languages;
+
     public CurriculumService(JdbcTemplate jdbc, ObjectMapper objectMapper,
-                             GamificationService gamificationService) {
+                             GamificationService gamificationService, LanguageService languages) {
+        this.languages = languages;
         this.jdbc = jdbc;
         this.objectMapper = objectMapper;
         this.gamificationService = gamificationService;
     }
 
-    public List<CourseSummary> courses(String language) {
-        return jdbc.query("""
-                SELECT c.id,c.slug,c.cefr_code,c.sort_order,t.title,t.description
-                FROM courses c
-                JOIN course_translations t ON t.course_id=c.id AND t.language_code=?
-                WHERE c.published=TRUE
-                ORDER BY c.sort_order
-                """, (rs, row) -> new CourseSummary(
-                rs.getLong("id"), rs.getString("slug"), rs.getString("cefr_code"),
+    private static final String COURSE_SELECT = """
+            SELECT c.id,c.slug,c.cefr_code,c.sort_order,t.title,t.description,g.code language_code
+            FROM courses c
+            JOIN languages g ON g.id=c.language_id
+            JOIN course_translations t ON t.course_id=c.id AND t.language_code=?
+            WHERE c.published=TRUE
+            """;
+
+    private static CourseSummary courseRow(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new CourseSummary(rs.getLong("id"), rs.getString("slug"), rs.getString("cefr_code"),
                 rs.getInt("sort_order"), fixUtf8(rs.getString("title")),
-                fixUtf8(rs.getString("description"))),
-                language);
+                fixUtf8(rs.getString("description")), rs.getString("language_code"));
     }
 
-    public CourseDetail course(String slug, String language) {
-        CourseSummary course = jdbc.query("""
-                SELECT c.id,c.slug,c.cefr_code,c.sort_order,t.title,t.description
-                FROM courses c JOIN course_translations t
-                  ON t.course_id=c.id AND t.language_code=?
-                WHERE c.slug=? AND c.published=TRUE
-                """, (rs, row) -> new CourseSummary(
-                rs.getLong("id"), rs.getString("slug"), rs.getString("cefr_code"),
-                rs.getInt("sort_order"), fixUtf8(rs.getString("title")),
-                fixUtf8(rs.getString("description"))),
-                language, slug).stream().findFirst()
+    /** Courses of one learning language, explained in {@code language}. */
+    public List<CourseSummary> courses(String language, String target, Authentication authentication) {
+        LearningLanguage learning = languages.resolve(authentication, target);
+        return jdbc.query(COURSE_SELECT + " AND c.language_id=? ORDER BY c.sort_order",
+                (rs, row) -> courseRow(rs), language, learning.id());
+    }
+
+    public CourseDetail course(String slug, String language, Authentication authentication) {
+        CourseSummary course = jdbc.query(COURSE_SELECT + " AND c.slug=? AND (g.published=TRUE OR ?)",
+                (rs, row) -> courseRow(rs), language, slug, LanguageService.isAdmin(authentication))
+                .stream().findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "This learning path was not found."));
 
@@ -92,7 +98,7 @@ public class CurriculumService {
                     unit.title(), unit.description(), lessons));
         }
         return new CourseDetail(course.id(), course.slug(), course.cefrCode(), course.sortOrder(),
-                course.title(), course.description(), result);
+                course.title(), course.description(), course.languageCode(), result);
     }
 
     public LessonDetail lesson(String slug, String language, Authentication authentication) {
@@ -101,12 +107,14 @@ public class CurriculumService {
                        lt.title,lt.objective,lt.summary
                 FROM lessons l JOIN lesson_translations lt
                   ON lt.lesson_id=l.id AND lt.language_code=?
-                WHERE l.slug=? AND (l.published=TRUE OR ?)
+                JOIN units u ON u.id=l.unit_id JOIN courses c ON c.id=u.course_id
+                JOIN languages g ON g.id=c.language_id
+                WHERE l.slug=? AND ((l.published=TRUE AND c.published=TRUE AND g.published=TRUE) OR ?)
                 """, (rs, row) -> new LessonDetail(
                 rs.getLong("id"), rs.getString("slug"), fixUtf8(rs.getString("title")),
                 fixUtf8(rs.getString("objective")), fixUtf8(rs.getString("summary")),
                 rs.getBoolean("is_preview"), false, rs.getInt("estimated_minutes"),
-                List.of(), List.of(), List.of()), language, slug, isAdmin(authentication));
+                List.of(), List.of(), List.of(), null), language, slug, isAdmin(authentication));
         if (list.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "This lesson was not found.");
         }
@@ -167,7 +175,7 @@ public class CurriculumService {
         }, language, base.id());
         return new LessonDetail(base.id(), base.slug(), base.title(), base.objective(),
                 base.summary(), base.preview(), !hasAccess, base.estimatedMinutes(),
-                sections, vocabulary, exercises);
+                sections, vocabulary, exercises, TargetLanguageDto.of(languages.ofLesson(base.id())));
     }
 
     @Transactional
@@ -175,8 +183,11 @@ public class CurriculumService {
                                       List<CurriculumController.ExerciseAnswer> answers) {
         requireAuthenticated(authentication);
         Long userId = userId(authentication.getName());
-        Long lessonId = jdbc.queryForObject(
-                "SELECT id FROM lessons WHERE slug=? AND published=TRUE", Long.class, slug);
+        Long lessonId = jdbc.query("""
+                SELECT l.id FROM lessons l JOIN units u ON u.id=l.unit_id
+                JOIN courses c ON c.id=u.course_id JOIN languages g ON g.id=c.language_id
+                WHERE l.slug=? AND l.published=TRUE AND c.published=TRUE AND g.published=TRUE
+                """, rs -> rs.next() ? rs.getLong(1) : null, slug);
         if (lessonId == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "This lesson was not found.");
         }
@@ -237,15 +248,23 @@ public class CurriculumService {
         Map<String, Object> exercise = jdbc.queryForMap("""
                 SELECT e.id,e.exercise_type,e.prompt_czech,e.answer_czech,e.options_json,
                        e.expected_answers_json,e.config_json,e.ignore_diacritics,e.pass_threshold,
-                       l.is_preview
+                       l.is_preview,l.id lesson_id
                 FROM lesson_exercises e
                 JOIN lessons l ON l.id=e.lesson_id
-                WHERE e.id=? AND l.published=TRUE
+                JOIN units u ON u.id=l.unit_id JOIN courses c ON c.id=u.course_id
+                JOIN languages g ON g.id=c.language_id
+                WHERE e.id=? AND l.published=TRUE AND c.published=TRUE AND g.published=TRUE
                 """, exerciseId);
         if (!((Boolean) exercise.get("is_preview")) && !hasPremiumAccess(authentication)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     "This exercise requires lifetime access.");
         }
+        long lessonId = ((Number) exercise.get("lesson_id")).longValue();
+        LearningLanguage learning = languages.ofLesson(lessonId);
+        // Remembered per language so each one can be resumed on its own.
+        languages.enrol(userId, learning.id());
+        jdbc.update("UPDATE user_languages SET last_lesson_id=? WHERE user_id=? AND language_id=?",
+                lessonId, userId, learning.id());
         String type = fixUtf8((String) exercise.get("exercise_type"));
         String expected = fixUtf8((String) exercise.get("answer_czech"));
         String optionsJson = fixUtf8((String) exercise.get("options_json"));
@@ -291,7 +310,7 @@ public class CurriculumService {
             expected = parseOptions(localizedExpected).stream().findFirst().orElse(expected);
         }
         ValidationResult result = validateExercise(type, submittedAnswer, expected,
-                pairs, expectedJson, ignoreDiacritics, passThreshold);
+                pairs, expectedJson, ignoreDiacritics, passThreshold, learning);
         String shownAnswer = "WORD_MATCHING".equals(type)
                 ? pairs.entrySet().stream().map(e -> e.getKey() + " → " + e.getValue())
                         .collect(java.util.stream.Collectors.joining(", "))
@@ -354,7 +373,10 @@ public class CurriculumService {
 
     private ValidationResult validateExercise(String type, String submitted, String expected,
                                                Map<String, String> expectedMap, String expectedJson,
-                                               boolean ignoreDiacritics, int passThreshold) {
+                                               boolean ignoreDiacritics, int passThreshold,
+                                               LearningLanguage learning) {
+        java.util.function.BiFunction<String, Boolean, String> clean = (value, ignoreMarks) ->
+                TextRules.normalize(value, learning.locale(), learning.joinsWithoutSpaces(), ignoreMarks);
         if (submitted == null) {
             return new ValidationResult(false, 0, null);
         }
@@ -392,19 +414,11 @@ public class CurriculumService {
                     } catch (Exception exception) {
                         submittedParts = List.of(submitted.trim());
                     }
-                    String submittedText = String.join(" ", submittedParts);
-                    if (normalize(submittedText).equals(normalize(expected))) {
+                    String submittedText = String.join(learning.joinsWithoutSpaces() ? "" : " ", submittedParts);
+                    if (clean.apply(submittedText, false).equals(clean.apply(expected, false))) {
                         return new ValidationResult(true, 100, null);
                     }
-                    int matches = 0;
-                    String[] expectedParts = expected.split("\\s+");
-                    for (int i = 0; i < Math.min(expectedParts.length, submittedParts.size()); i++) {
-                        if (normalize(expectedParts[i]).equals(normalize(submittedParts.get(i)))) {
-                            matches++;
-                        }
-                    }
-                    int score = expectedParts.length == 0 ? 0
-                            : (int) Math.round(100.0 * matches / expectedParts.length);
+                    int score = orderScore(expected, submittedParts, learning);
                     return new ValidationResult(false, score, null);
                 }
                 default -> {
@@ -421,14 +435,15 @@ public class CurriculumService {
                         accepted.add(expected);
                     }
                     boolean correct = accepted.stream().anyMatch(answer ->
-                            normalizeAnswer(submitted, ignoreDiacritics)
-                                    .equals(normalizeAnswer(answer, ignoreDiacritics)));
+                            clean.apply(submitted, ignoreDiacritics)
+                                    .equals(clean.apply(answer, ignoreDiacritics)));
                     if (!correct && ("WRITING".equals(type))) {
                         String trimmed = submitted.trim();
-                        boolean reasonableLength = trimmed.length() >= 6
+                        // Two characters already make a sentence in scripts such as Chinese.
+                        boolean reasonableLength = trimmed.length() >= (learning.joinsWithoutSpaces() ? 2 : 6)
                                 && accepted.stream().anyMatch(answer ->
-                                normalizeAnswer(trimmed, ignoreDiacritics)
-                                        .contains(normalizeAnswer(answer, ignoreDiacritics)));
+                                clean.apply(trimmed, ignoreDiacritics)
+                                        .contains(clean.apply(answer, ignoreDiacritics)));
                         if (reasonableLength) {
                             correct = true;
                         }
@@ -443,6 +458,33 @@ public class CurriculumService {
         } catch (Exception exception) {
             return new ValidationResult(false, 0, null);
         }
+    }
+
+    /** Share of positions filled correctly: by word, or by character position for unspaced scripts. */
+    private static int orderScore(String expected, List<String> submitted, LearningLanguage learning) {
+        boolean unspaced = learning.joinsWithoutSpaces();
+        int total;
+        int matches = 0;
+        if (unspaced) {
+            String wanted = TextRules.normalize(expected, learning.locale(), true, false);
+            String built = TextRules.normalize(String.join("", submitted), learning.locale(), true, false);
+            total = wanted.length();
+            for (int i = 0; i < Math.min(total, built.length()); i++) {
+                if (wanted.charAt(i) == built.charAt(i)) {
+                    matches++;
+                }
+            }
+        } else {
+            String[] parts = expected.split("\\s+");
+            total = parts.length;
+            for (int i = 0; i < Math.min(total, submitted.size()); i++) {
+                if (TextRules.normalize(parts[i], learning.locale(), false, false)
+                        .equals(TextRules.normalize(submitted.get(i), learning.locale(), false, false))) {
+                    matches++;
+                }
+            }
+        }
+        return total == 0 ? 0 : (int) Math.round(100.0 * matches / total);
     }
 
     private Map<String, String> matchingPairs(String localizedJson, String configJson,
@@ -490,19 +532,22 @@ public class CurriculumService {
         }
     }
 
-    public DashboardResponse dashboard(Authentication authentication) {
+    public DashboardResponse dashboard(String target, Authentication authentication) {
         requireAuthenticated(authentication);
         Long userId = userId(authentication.getName());
-        Integer completed = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM lesson_progress WHERE user_id=? AND status='COMPLETED'",
-                Integer.class, userId);
-        Integer inProgress = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM lesson_progress WHERE user_id=? AND status='IN_PROGRESS'",
-                Integer.class, userId);
-        Integer xp = jdbc.queryForObject(
-                "SELECT COALESCE(SUM(xp_earned),0) FROM lesson_progress WHERE user_id=?",
-                Integer.class, userId);
-        CourseSummary current = courses("en").stream().findFirst()
+        LearningLanguage learning = languages.resolve(authentication, target);
+        String progress = """
+                 FROM lesson_progress p JOIN lessons l ON l.id=p.lesson_id
+                 JOIN units u ON u.id=l.unit_id JOIN courses c ON c.id=u.course_id
+                WHERE p.user_id=? AND c.language_id=?
+                """;
+        Integer completed = jdbc.queryForObject("SELECT COUNT(*)" + progress + " AND p.status='COMPLETED'",
+                Integer.class, userId, learning.id());
+        Integer inProgress = jdbc.queryForObject("SELECT COUNT(*)" + progress + " AND p.status='IN_PROGRESS'",
+                Integer.class, userId, learning.id());
+        Integer xp = jdbc.queryForObject("SELECT COALESCE(SUM(p.xp_earned),0)" + progress,
+                Integer.class, userId, learning.id());
+        CourseSummary current = courses("en", learning.code(), authentication).stream().findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
                         "No published curriculum is available."));
         List<LessonSummary> continueLessons = jdbc.query("""
@@ -511,19 +556,21 @@ public class CurriculumService {
                 FROM lessons l
                 JOIN lesson_translations lt ON lt.lesson_id=l.id AND lt.language_code='en'
                 LEFT JOIN lesson_progress p ON p.lesson_id=l.id AND p.user_id=?
-                WHERE l.published=TRUE
+                JOIN units u ON u.id=l.unit_id JOIN courses c ON c.id=u.course_id
+                LEFT JOIN user_languages ul ON ul.user_id=? AND ul.language_id=c.language_id
+                WHERE l.published=TRUE AND c.published=TRUE AND c.language_id=?
                   AND (p.status IS NULL OR p.status='IN_PROGRESS')
                   AND (l.is_preview=TRUE OR EXISTS (
                       SELECT 1 FROM access_entitlements ae
                       WHERE ae.user_id=? AND ae.revoked_at IS NULL
                   ))
-                ORDER BY l.sort_order,l.id
+                ORDER BY (l.id <=> ul.last_lesson_id) DESC,c.sort_order,u.sort_order,l.sort_order,l.id
                 LIMIT 3
                 """, (rs, row) -> new LessonSummary(rs.getLong("id"), rs.getString("slug"),
                 rs.getInt("sort_order"), rs.getString("title"), rs.getString("objective"),
                 rs.getBoolean("is_preview"), rs.getInt("estimated_minutes"),
                 rs.getString("status") == null ? "NOT_STARTED" : rs.getString("status")),
-                userId, userId);
+                userId, userId, learning.id(), userId);
         return new DashboardResponse(completed == null ? 0 : completed,
                 inProgress == null ? 0 : inProgress, xp == null ? 0 : xp, current, continueLessons);
     }
@@ -535,12 +582,15 @@ public class CurriculumService {
     /** A recording is as private as the lesson its word belongs to. */
     public AudioFile audio(long vocabularyId, Authentication authentication) {
         List<Map<String, Object>> rows = jdbc.queryForList("""
-                SELECT a.file_name,a.content_type,l.published,l.is_preview
+                SELECT a.file_name,a.content_type,l.is_preview,
+                       IF(l.published AND c.published AND g.published,1,0) visible
                 FROM vocabulary_audio a JOIN vocabulary v ON v.id=a.vocabulary_id
-                JOIN lessons l ON l.id=v.lesson_id WHERE a.vocabulary_id=?
+                JOIN lessons l ON l.id=v.lesson_id JOIN units u ON u.id=l.unit_id
+                JOIN courses c ON c.id=u.course_id JOIN languages g ON g.id=c.language_id
+                WHERE a.vocabulary_id=?
                 """, vocabularyId);
         boolean allowed = !rows.isEmpty() && (isAdmin(authentication)
-                || Boolean.TRUE.equals(rows.getFirst().get("published"))
+                || ((Number) rows.getFirst().get("visible")).intValue() == 1
                 && (Boolean.TRUE.equals(rows.getFirst().get("is_preview")) || hasPremiumAccess(authentication)));
         if (!allowed) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Recording not found.");
@@ -609,18 +659,11 @@ public class CurriculumService {
     }
 
     private static String normalize(String value) {
-        return java.text.Normalizer.normalize(value.trim().toLowerCase(Locale.ROOT),
-                java.text.Normalizer.Form.NFC)
-                .replaceAll("[.!?]+$", "").trim();
+        return normalizeAnswer(value, false);
     }
 
     static String normalizeAnswer(String value, boolean ignoreDiacritics) {
-        String normalized = normalize(value);
-        if (!ignoreDiacritics) {
-            return normalized;
-        }
-        return java.text.Normalizer.normalize(normalized, java.text.Normalizer.Form.NFD)
-                .replaceAll("\\p{InCombiningDiacriticalMarks}+", "");
+        return TextRules.normalize(value, Locale.ROOT, false, ignoreDiacritics);
     }
 
     public List<ExerciseAttemptHistory> exerciseHistory(Authentication authentication) {

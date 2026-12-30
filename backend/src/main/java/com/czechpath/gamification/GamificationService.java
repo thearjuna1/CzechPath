@@ -9,6 +9,8 @@ import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import com.czechpath.language.LanguageService;
+import com.czechpath.language.LearningLanguage;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -22,16 +24,20 @@ public class GamificationService {
     private static final int XP_PER_LEVEL = 100;
     private final JdbcTemplate jdbc;
 
-    public GamificationService(JdbcTemplate jdbc) {
+    private final LanguageService languages;
+
+    public GamificationService(JdbcTemplate jdbc, LanguageService languages) {
         this.jdbc = jdbc;
+        this.languages = languages;
     }
 
     @Transactional
     public boolean awardExerciseCorrect(Long userId, long exerciseId) {
         String key = "EXERCISE_CORRECT:" + userId + ":" + exerciseId;
-        boolean awarded = awardXp(userId, "EXERCISE_CORRECT", exerciseId, 5, key);
+        long languageId = languages.ofExercise(exerciseId).id();
+        boolean awarded = awardXp(userId, languageId, "EXERCISE_CORRECT", exerciseId, 5, key);
         if (awarded) {
-            recordActivity(userId, 5, 1, 0);
+            recordActivity(userId, languageId, 5, 1, 0);
             evaluateAchievements(userId);
         }
         return awarded;
@@ -40,15 +46,16 @@ public class GamificationService {
     @Transactional
     public boolean awardLessonComplete(Long userId, long lessonId) {
         String key = "LESSON_COMPLETE:" + userId + ":" + lessonId;
-        boolean awarded = awardXp(userId, "LESSON_COMPLETE", lessonId, 50, key);
+        long languageId = languages.ofLesson(lessonId).id();
+        boolean awarded = awardXp(userId, languageId, "LESSON_COMPLETE", lessonId, 50, key);
         if (awarded) {
-            recordActivity(userId, 50, 0, 1);
+            recordActivity(userId, languageId, 50, 0, 1);
             evaluateAchievements(userId);
         }
         return awarded;
     }
 
-    private boolean awardXp(Long userId, String sourceType, long sourceId, int amount,
+    private boolean awardXp(Long userId, long languageId, String sourceType, long sourceId, int amount,
                             String idempotencyKey) {
         Integer exists = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM xp_transactions WHERE idempotency_key=?",
@@ -59,9 +66,9 @@ public class GamificationService {
         try {
             jdbc.update("""
                     INSERT INTO xp_transactions
-                      (user_id,source_type,source_id,xp_amount,idempotency_key,created_at)
-                    VALUES (?,?,?,?,?,?)
-                    """, userId, sourceType, sourceId, amount, idempotencyKey,
+                      (user_id,language_id,source_type,source_id,xp_amount,idempotency_key,created_at)
+                    VALUES (?,?,?,?,?,?,?)
+                    """, userId, languageId, sourceType, sourceId, amount, idempotencyKey,
                     Timestamp.valueOf(LocalDateTime.now()));
             return true;
         } catch (DuplicateKeyException exception) {
@@ -69,8 +76,10 @@ public class GamificationService {
         }
     }
 
-    private void recordActivity(Long userId, int xp, int exercises, int lessons) {
+    private void recordActivity(Long userId, long languageId, int xp, int exercises, int lessons) {
         LocalDate today = todayForUser(userId);
+        languages.enrol(userId, languageId);
+        recordLanguageStreak(userId, languageId, today);
         jdbc.update("""
                 INSERT INTO learning_activity_daily
                   (user_id,activity_date,xp_earned,exercises_completed,lessons_completed)
@@ -103,6 +112,27 @@ public class GamificationService {
                 WHERE user_id=?
                 """, next, nextLongest, java.sql.Date.valueOf(today),
                 Timestamp.valueOf(LocalDateTime.now()), userId);
+    }
+
+    private record Streak(int current, int longest, LocalDate last) {
+    }
+
+    /** Each language keeps its own streak alongside the overall one. */
+    private void recordLanguageStreak(Long userId, long languageId, LocalDate today) {
+        Streak old = jdbc.query("""
+                SELECT current_streak,longest_streak,last_activity_date FROM streak_language
+                WHERE user_id=? AND language_id=?
+                """, rs -> rs.next() ? new Streak(rs.getInt(1), rs.getInt(2),
+                        rs.getDate(3) == null ? null : rs.getDate(3).toLocalDate())
+                        : new Streak(0, 0, null), userId, languageId);
+        int next = calculateStreak(old.last(), today, old.current());
+        jdbc.update("""
+                INSERT INTO streak_language
+                  (user_id,language_id,current_streak,longest_streak,last_activity_date)
+                VALUES (?,?,?,?,?)
+                ON DUPLICATE KEY UPDATE current_streak=VALUES(current_streak),
+                  longest_streak=VALUES(longest_streak),last_activity_date=VALUES(last_activity_date)
+                """, userId, languageId, next, Math.max(old.longest(), next), java.sql.Date.valueOf(today));
     }
 
     private LocalDate todayForUser(Long userId) {
@@ -161,24 +191,18 @@ public class GamificationService {
         unlockTypeCount(userId, "SPEAKING_STARTER", "SPEAKING", 5);
 
         for (String code : List.of("A1", "A2", "B1", "B2")) {
-            Integer courseLessons = jdbc.queryForObject("""
-                    SELECT COUNT(*) FROM lessons l
+            // A level is complete when every published lesson of it is done in any one language.
+            List<Integer> finished = jdbc.queryForList("""
+                    SELECT 1 FROM lessons l
                     JOIN units u ON u.id=l.unit_id
                     JOIN courses c ON c.id=u.course_id
-                    WHERE c.cefr_code=? AND l.published=TRUE
-                    """, Integer.class, code);
-            Integer completedCourseLessons = jdbc.queryForObject("""
-                    SELECT COUNT(*) FROM lesson_progress lp
-                    JOIN lessons l ON l.id=lp.lesson_id
-                    JOIN units u ON u.id=l.unit_id
-                    JOIN courses c ON c.id=u.course_id
-                    WHERE lp.user_id=? AND lp.status='COMPLETED'
-                      AND c.cefr_code=? AND l.published=TRUE
+                    LEFT JOIN lesson_progress lp
+                      ON lp.lesson_id=l.id AND lp.user_id=? AND lp.status='COMPLETED'
+                    WHERE c.cefr_code=? AND l.published=TRUE AND c.published=TRUE
+                    GROUP BY c.language_id
+                    HAVING COUNT(*)=COUNT(lp.lesson_id)
                     """, Integer.class, userId, code);
-            unlockIf(userId, code + "_COMPLETED",
-                    courseLessons != null && courseLessons > 0
-                            && completedCourseLessons != null
-                            && completedCourseLessons >= courseLessons);
+            unlockIf(userId, code + "_COMPLETED", !finished.isEmpty());
         }
     }
 
@@ -221,8 +245,9 @@ public class GamificationService {
                 """, userId, achievement[0], "You unlocked " + achievement[0] + ".", now);
     }
 
-    public GamificationSnapshot snapshot(Authentication authentication) {
+    public GamificationSnapshot snapshot(Authentication authentication, String target) {
         Long userId = requireUser(authentication);
+        LearningLanguage selected = languages.resolve(authentication, target);
         jdbc.update("""
                 INSERT INTO leaderboard_privacy (user_id,participate,display_name_mode)
                 VALUES (?,TRUE,'DISPLAY_NAME')
@@ -268,25 +293,18 @@ public class GamificationService {
                         ? calculateAccuracy(rs.getInt("correct_count"), rs.getInt("total_count")) : 0,
                 userId);
 
-        List<CefrProgressDto> cefr = new ArrayList<>();
-        for (String code : List.of("A0", "A1", "A2", "B1", "B2")) {
-            Integer total = jdbc.queryForObject("""
-                    SELECT COUNT(*) FROM lessons l
-                    JOIN units u ON u.id=l.unit_id JOIN courses c ON c.id=u.course_id
-                    WHERE c.cefr_code=? AND l.published=TRUE
-                    """, Integer.class, code);
-            Integer complete = jdbc.queryForObject("""
-                    SELECT COUNT(*) FROM lesson_progress lp
-                    JOIN lessons l ON l.id=lp.lesson_id JOIN units u ON u.id=l.unit_id
-                    JOIN courses c ON c.id=u.course_id
-                    WHERE lp.user_id=? AND lp.status='COMPLETED'
-                      AND c.cefr_code=? AND l.published=TRUE
-                    """, Integer.class, userId, code);
-            total = total == null ? 0 : total;
-            complete = complete == null ? 0 : complete;
-            int percent = total == 0 ? 0 : (int) Math.round(100.0 * complete / total);
-            cefr.add(new CefrProgressDto(code, complete, total, percent));
-        }
+        List<CefrProgressDto> cefr = jdbc.query("""
+                SELECT c.cefr_code code,COUNT(*) total,COUNT(lp.lesson_id) done
+                FROM lessons l
+                JOIN units u ON u.id=l.unit_id JOIN courses c ON c.id=u.course_id
+                JOIN cefr_levels v ON v.code=c.cefr_code
+                LEFT JOIN lesson_progress lp
+                  ON lp.lesson_id=l.id AND lp.user_id=? AND lp.status='COMPLETED'
+                WHERE c.language_id=? AND l.published=TRUE AND c.published=TRUE
+                GROUP BY c.cefr_code,v.sort_order ORDER BY v.sort_order
+                """, (rs, row) -> new CefrProgressDto(rs.getString("code"), rs.getInt("done"),
+                rs.getInt("total"), (int) Math.round(100.0 * rs.getInt("done") / rs.getInt("total"))),
+                userId, selected.id());
 
         String language = jdbc.query("""
                 SELECT teaching_language FROM user_preferences WHERE user_id=?
@@ -333,7 +351,27 @@ public class GamificationService {
                 dailyGoal, dailyGoal * 7, weeklyXp,
                 lessons == null ? 0 : lessons, exercises == null ? 0 : exercises,
                 accuracy, cefr, achievements, notificationList,
-                unread == null ? 0 : unread, weekly);
+                unread == null ? 0 : unread, weekly, selected.code(), languageProgress(userId));
+    }
+
+    /** One line per language the learner studies. Totals above cover all of them together. */
+    private List<LanguageProgressDto> languageProgress(Long userId) {
+        return jdbc.query("""
+                SELECT g.code,g.name,g.native_name,
+                  (SELECT COALESCE(SUM(x.xp_amount),0) FROM xp_transactions x
+                    WHERE x.user_id=ul.user_id AND x.language_id=g.id) xp,
+                  COALESCE(s.current_streak,0) current_streak,COALESCE(s.longest_streak,0) longest_streak,
+                  (SELECT COUNT(*) FROM lesson_progress p JOIN lessons l ON l.id=p.lesson_id
+                    JOIN units u ON u.id=l.unit_id JOIN courses c ON c.id=u.course_id
+                    WHERE p.user_id=ul.user_id AND p.status='COMPLETED' AND c.language_id=g.id) lessons
+                FROM user_languages ul
+                JOIN languages g ON g.id=ul.language_id
+                LEFT JOIN streak_language s ON s.user_id=ul.user_id AND s.language_id=g.id
+                WHERE ul.user_id=? AND g.published=TRUE
+                ORDER BY g.sort_order,g.id
+                """, (rs, row) -> new LanguageProgressDto(rs.getString("code"), rs.getString("name"),
+                rs.getString("native_name"), rs.getInt("xp"), rs.getInt("current_streak"),
+                rs.getInt("longest_streak"), rs.getInt("lessons")), userId);
     }
 
     public LeaderboardResponse leaderboard(Authentication authentication) {
@@ -354,7 +392,7 @@ public class GamificationService {
                 LIMIT 100
                 """, (rs, row) -> new LeaderboardEntry(0, rs.getLong("id"),
                 "ANON".equals(rs.getString("display_name_mode"))
-                        ? "Czech Learner #" + rs.getLong("id")
+                        ? "Learner #" + rs.getLong("id")
                         : rs.getString("display_name"),
                 rs.getInt("weekly_xp"), rs.getLong("id") == currentUserId),
                 Timestamp.valueOf(monday.atStartOfDay()),

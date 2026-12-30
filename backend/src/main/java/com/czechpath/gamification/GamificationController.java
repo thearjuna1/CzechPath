@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -19,8 +20,9 @@ public class GamificationController {
     }
 
     @GetMapping("/progress")
-    public GamificationSnapshot progress(Authentication authentication) {
-        return service.snapshot(authentication);
+    public GamificationSnapshot progress(@RequestParam(required = false) String target,
+                                         Authentication authentication) {
+        return service.snapshot(authentication, target);
     }
 
     @GetMapping("/leaderboard")

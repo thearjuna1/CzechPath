@@ -80,14 +80,52 @@ describe('CzechPath public pages', () => {
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Regional pricing is temporarily unavailable'))
   })
 
-  it('toggles dark theme and persists the preference', async () => {
+  it('starts dark and remembers a switch to light', async () => {
     const user = userEvent.setup()
     renderApp()
 
-    await user.click(screen.getAllByRole('button', { name: 'Switch to dark mode' })[0])
-
     expect(document.documentElement).toHaveClass('dark')
-    expect(localStorage.getItem('czechpath-theme')).toBe('dark')
+    expect(localStorage.getItem('czechpath-theme')).toBeNull()
+    await user.click(screen.getAllByRole('button', { name: 'Switch to light mode' })[0])
+
+    expect(document.documentElement).not.toHaveClass('dark')
+    expect(localStorage.getItem('czechpath-theme')).toBe('light')
+  })
+
+  it('shows what each CEFR level covers including C1 and C2', async () => {
+    const user = userEvent.setup()
+    renderApp()
+
+    await user.click(screen.getByRole('button', { name: 'C1' }))
+    expect(screen.getByRole('heading', { name: 'C1: Advanced' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Browse courses' })).toHaveAttribute('href', '/courses')
+    await user.click(screen.getByRole('button', { name: 'B1' }))
+    expect(screen.getByRole('link', { name: 'Browse courses' })).toHaveAttribute('href', '/courses')
+  })
+
+  it('suggests the next unfinished lesson and today\'s goal on the dashboard', async () => {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Prague' }).format(new Date())
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const path = String(input)
+      if (path === '/api/auth/me') return jsonResponse({ id: 8, email: 'l@example.test', emailVerified: true, displayName: 'Learner',
+        teachingLanguage: 'en', dailyXpGoal: 20, timezone: 'Europe/Prague', voiceGender: 'FEMALE', avatarUrl: null })
+      if (path === '/api/gamification/progress') return jsonResponse({
+        totalXp: 30, level: 1, xpIntoLevel: 30, xpForNextLevel: 100, levelProgressPercent: 30, currentStreak: 1, longestStreak: 1,
+        dailyXpGoal: 20, weeklyXpGoal: 140, weeklyXp: 10, lessonsCompleted: 1, exercisesCompleted: 3, accuracyPercent: 100,
+        cefrProgress: [{ code: 'A0', completed: 1, total: 5, percent: 20 }], achievements: [], notifications: [], unreadNotifications: 0,
+        weeklyActivity: [{ date: today, xp: 10, exercises: 3, lessons: 1 }],
+      })
+      if (path === '/api/gamification/leaderboard') return jsonResponse({ weekStart: today, entries: [] })
+      if (path === '/api/curriculum/courses?language=en') return jsonResponse([{ slug: 'a0', cefrCode: 'A0' }])
+      if (path === '/api/curriculum/courses/a0?language=en') return jsonResponse({ units: [{ title: 'Start', lessons: [
+        { slug: 'done', title: 'Done already', status: 'COMPLETED' }, { slug: 'numbers', title: 'Numbers', status: 'NOT_STARTED' }] }] })
+      return jsonResponse({ message: 'Unexpected request.' }, 404)
+    })
+    renderApp('/dashboard')
+
+    expect(await screen.findByRole('heading', { name: 'Numbers' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open lesson' })).toHaveAttribute('href', '/lessons/numbers')
+    expect(screen.getByRole('progressbar', { name: 'Daily goal' })).toHaveAttribute('aria-valuenow', '50')
   })
 
   it('renders the thirteen Phase 4 exercise type labels in a real lesson response', async () => {
@@ -202,7 +240,8 @@ describe('CzechPath public pages', () => {
     renderApp('/dashboard')
 
     expect(await screen.findByText('125 total XP')).toBeInTheDocument()
-    expect(screen.getByText('First Lesson')).toBeInTheDocument()
+    // Shown twice on purpose: the achievement and its notification.
+    expect(screen.getAllByText('First Lesson')).toHaveLength(2)
     expect(screen.getByText('80%')).toBeInTheDocument()
     expect(screen.getAllByText(/Learner/).length).toBeGreaterThan(0)
   })
@@ -467,5 +506,45 @@ describe('browser voice controls', () => {
     await user.click(screen.getByRole('button', { name: /Play \/ repeat/ }))
     expect(spoken[0]).toMatchObject({ text: 'Dobrý den', rate: 0.5 })
     expect(screen.getByText('This browser does not support recording.')).toBeInTheDocument()
+  })
+})
+
+describe('more than one learning language', () => {
+  const language = (code: string, name: string, direction: string) => ({ code, name, nativeName: name, direction, speechLocale: code, speechRate: 1, wordSeparation: 'SPACES' })
+  const lessonIn = (code: string, name: string, direction: string) => ({
+    id: 9, slug: 'm', title: 'Greetings', objective: 'o', summary: '', preview: true, premiumLocked: false,
+    estimatedMinutes: 5, sections: [], vocabulary: [],
+    exercises: [{ id: 1, exerciseType: 'TRANSLATION', sortOrder: 1, promptCzech: '', promptText: 'Say hello', options: [] }],
+    target: language(code, name, direction),
+  })
+
+  it('writes right to left and names the language being learned', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input) === '/api/auth/me') return jsonResponse({ message: 'Authentication required.' }, 401)
+      return jsonResponse(lessonIn('ar', 'Arabic', 'RTL'))
+    })
+    renderApp('/lessons/m')
+
+    const input = await screen.findByRole('textbox', { name: 'Type your answer in Arabic' })
+    expect(input).toHaveAttribute('dir', 'rtl')
+    expect(input).toHaveAttribute('lang', 'ar')
+  })
+
+  it('offers a language switcher and asks for that language\'s courses', async () => {
+    const asked: string[] = []
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      asked.push(url)
+      if (url === '/api/auth/me') return jsonResponse({ message: 'Authentication required.' }, 401)
+      if (url === '/api/languages') return jsonResponse([language('cs', 'Czech', 'LTR'), language('de', 'German', 'LTR')])
+      return jsonResponse([])
+    })
+    const user = userEvent.setup()
+    renderApp('/courses')
+
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Learning language' }), 'de')
+
+    await waitFor(() => expect(asked).toContain('/api/curriculum/courses?language=en&target=de'))
+    expect(localStorage.getItem('czechpath-learning')).toBe('de')
   })
 })
