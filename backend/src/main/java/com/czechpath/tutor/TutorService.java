@@ -37,14 +37,14 @@ public class TutorService {
 
     private final JdbcTemplate jdbc;
     private final AppUserRepository users;
-    private final OllamaTutorClient tutorClient;
+    private final TutorEngine engine;
     private final TransactionTemplate transactions;
     private final LanguageService languages;
 
     private final int dailyLimit;
     private final int monthlyLimit;
 
-    public TutorService(JdbcTemplate jdbc, AppUserRepository users, OllamaTutorClient tutorClient,
+    public TutorService(JdbcTemplate jdbc, AppUserRepository users, TutorEngine engine,
                         TransactionTemplate transactions, LanguageService languages,
                         @Value("${czechpath.tutor.daily-message-limit:30}") int dailyLimit,
                         @Value("${czechpath.tutor.monthly-message-limit:3000}") int monthlyLimit) {
@@ -52,7 +52,7 @@ public class TutorService {
         this.monthlyLimit = monthlyLimit;
         this.jdbc = jdbc;
         this.users = users;
-        this.tutorClient = tutorClient;
+        this.engine = engine;
         this.transactions = transactions;
         this.languages = languages;
     }
@@ -100,9 +100,8 @@ public class TutorService {
         if (request.conversationId() != null) {
             current = requireConversation(userId, request.conversationId());
             history = messages(authentication, current.id());
-            for (Message message : history.subList(Math.max(0, history.size() - HISTORY_LIMIT), history.size())) {
-                prompt.add(new OllamaMessage(message.role(), message.content()));
-            }
+            prompt.addAll(TutorEngine.history(
+                    history.subList(Math.max(0, history.size() - HISTORY_LIMIT), history.size())));
         }
         // A conversation stays in the language it started in.
         LearningLanguage learning = languages.resolve(authentication,
@@ -119,14 +118,12 @@ public class TutorService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "This role-play starts at level " + scenario.minLevel() + ".");
         }
-        prompt.add(0, new OllamaMessage("system",
-                TutorScenarios.systemPrompt(language, scenario, level, learning.code(), learning.name())));
-        prompt.add(new OllamaMessage("user", request.message().trim()));
         LocalDate today = LocalDate.now(ZoneOffset.UTC);
         reserveMessage(userId, today);
         String answer;
         try {
-            answer = tutorClient.reply(prompt);
+            answer = engine.answer(new TutorEngine.Turn(language, scenario, level, learning.code(),
+                    learning.name(), prompt, request.message().trim()));
         } catch (RuntimeException exception) {
             // A failed reply does not use up the learner's allowance.
             jdbc.update("""

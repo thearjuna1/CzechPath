@@ -32,7 +32,7 @@ class OllamaTutorClientTest {
                         """, MediaType.APPLICATION_JSON));
 
         assertEquals("Děkuji means thank you.",
-                client.reply(List.of(new OllamaMessage("user", "Děkuji"))));
+                client.reply(List.of(new OllamaMessage("user", "Děkuji")), null, 100, 0.0));
         server.verify();
     }
 
@@ -42,7 +42,7 @@ class OllamaTutorClientTest {
                 "http://localhost:11434", "");
 
         ResponseStatusException exception = assertThrows(ResponseStatusException.class,
-                () -> client.reply(List.of(new OllamaMessage("user", "Ahoj"))));
+                () -> client.reply(List.of(new OllamaMessage("user", "Ahoj")), null, 100, 0.0));
 
         assertEquals(503, exception.getStatusCode().value());
     }
@@ -53,7 +53,7 @@ class OllamaTutorClientTest {
                 "http://127.0.0.1:1", "configured-model");
 
         ResponseStatusException exception = assertThrows(ResponseStatusException.class,
-                () -> client.reply(List.of(new OllamaMessage("user", "Ahoj"))));
+                () -> client.reply(List.of(new OllamaMessage("user", "Ahoj")), null, 100, 0.0));
 
         assertEquals(503, exception.getStatusCode().value());
         assertEquals("The local AI tutor is unavailable. Check that the configured model service is running.",

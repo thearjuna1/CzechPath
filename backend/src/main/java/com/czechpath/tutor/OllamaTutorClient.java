@@ -25,7 +25,11 @@ public class OllamaTutorClient {
         this.model = model.trim();
     }
 
-    public String reply(List<OllamaMessage> messages) {
+    /**
+     * Asks for one reply in the given JSON shape. Returns null if the model ran out of room,
+     * so that a cut-off answer is never mistaken for a whole one.
+     */
+    public String reply(List<OllamaMessage> messages, Object format, int maxTokens, double temperature) {
         if (model.isBlank()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "The local AI tutor model is not configured.");
@@ -33,9 +37,8 @@ public class OllamaTutorClient {
         try {
             OllamaResponse response = restClient.post()
                     .uri("/api/chat")
-                    // A low temperature keeps small models closer to correct grammar; the cap bounds reply time.
                     .body(new OllamaRequest(model, messages, false,
-                            Map.of("temperature", 0.3, "num_predict", 350, "num_ctx", 4096)))
+                            Map.of("temperature", temperature, "num_predict", maxTokens, "num_ctx", 4096), format))
                     .retrieve()
                     .body(OllamaResponse.class);
             if (response == null || response.message() == null
@@ -43,6 +46,9 @@ public class OllamaTutorClient {
                     || response.message().content().isBlank()) {
                 throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                         "The local AI tutor returned an empty response.");
+            }
+            if ("length".equals(response.doneReason())) {
+                return null;
             }
             return response.message().content().trim();
         } catch (RestClientException exception) {
