@@ -32,7 +32,12 @@ class CurriculumAnswerKeyTest {
                 VALUES (?,'x','Answer Key',TRUE,TRUE,NOW(6),NOW(6))
                 """, email);
         jdbc.update("INSERT INTO user_preferences (user_id) SELECT id FROM users WHERE email=?", email);
+        // Unpublished drafts are graded too, so they are correct before anyone publishes them.
+        List<Long> draftLessons = jdbc.queryForList("SELECT id FROM lessons WHERE published=FALSE", Long.class);
+        List<Long> draftCourses = jdbc.queryForList("SELECT id FROM courses WHERE published=FALSE", Long.class);
         try {
+            draftLessons.forEach(id -> jdbc.update("UPDATE lessons SET published=TRUE WHERE id=?", id));
+            draftCourses.forEach(id -> jdbc.update("UPDATE courses SET published=TRUE WHERE id=?", id));
             var admin = new TestingAuthenticationToken(email, "x", "ROLE_ADMIN");
             List<String> failures = new ArrayList<>();
             for (String language : List.of("en", "hi")) {
@@ -51,6 +56,8 @@ class CurriculumAnswerKeyTest {
             }
             assertEquals(List.of(), failures);
         } finally {
+            draftLessons.forEach(id -> jdbc.update("UPDATE lessons SET published=FALSE WHERE id=?", id));
+            draftCourses.forEach(id -> jdbc.update("UPDATE courses SET published=FALSE WHERE id=?", id));
             jdbc.update("DELETE FROM users WHERE email=?", email);
         }
     }
