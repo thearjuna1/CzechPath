@@ -177,6 +177,88 @@ def main():
             page.get_by_role("button", name=tab, exact=True).click()
             expect(page.get_by_text(text)).to_be_visible()
 
+        # A second language, added entirely from the admin screens, then studied.
+        def saved():
+            expect(page.get_by_role("status").filter(has_text="Saved").first).to_be_visible()
+
+        def section(name):
+            page.get_by_role("group", name="Admin sections").get_by_role("button", name=name, exact=True).click()
+
+        visit("/admin", "admin-languages")
+        section("Languages")
+        page.get_by_text("Add a language").click()
+        form = page.locator("details", has_text="Add a language")
+        for label, value in [("Language code", "de"), ("Name in English", "German"), ("Native name", "Deutsch"),
+                             ("Audio voice locale", "de-DE")]:
+            form.get_by_label(label).fill(value)
+        form.get_by_role("button", name="Add language").click()
+        saved()
+
+        section("Courses")
+        page.get_by_text("New course").click()
+        form = page.locator("details", has_text="New course")
+        form.get_by_label("Language").select_option("de")
+        form.get_by_label("CEFR level").select_option("A1")
+        for label, value in [("Web address", "de-a1"), ("Title (English)", "German A1"), ("शीर्षक", "जर्मन A1"),
+                             ("Description (English)", "First German"), ("विवरण", "पहली जर्मन")]:
+            form.get_by_label(label).fill(value)
+        form.get_by_role("button", name="Create course").click()
+        saved()
+        course = page.locator("details", has=page.locator("summary", has_text="DE · A1 · German A1")).last
+        course.locator("summary").click()
+        course.get_by_role("button", name="Publish", exact=True).click()
+        expect(course.get_by_role("button", name="Unpublish")).to_be_visible()
+
+        section("Lessons")
+        page.get_by_text("New lesson").click()
+        form = page.locator("details", has_text="New lesson")
+        form.get_by_label("Level").select_option(label="DE · A1")
+        for label, value in [("Web address", "de-hello"), ("Title (English)", "Hallo"),
+                             ("Objective (English)", "Greet someone"), ("शीर्षक", "नमस्ते"), ("उद्देश्य", "अभिवादन")]:
+            form.get_by_label(label).fill(value)
+        form.get_by_role("button", name="Create draft").click()
+        expect(page.locator("summary", has_text="Exercises (0)")).to_be_visible()
+        exercises = page.locator("details", has=page.locator("summary", has_text=re.compile(r"^Exercises"))).first
+        exercises.locator("summary").first.click()
+        exercises.get_by_text("+ Add").click()
+        exercises.get_by_label("Type").select_option("TRANSLATION")
+        exercises.get_by_label("Instruction (English)").fill("Say hello")
+        exercises.get_by_label("निर्देश").fill("नमस्ते कहें")
+        exercises.get_by_label(re.compile("^Correct answers")).fill("Hallo")
+        exercises.get_by_role("button", name="Add").click()
+        expect(exercises.locator("summary", has_text="Exercises (1)")).to_be_visible()
+        page.get_by_label("Published", exact=True).check()
+        page.get_by_role("button", name="Save lesson").click()
+        saved()
+
+        section("Languages")
+        german = page.locator("details", has=page.locator("summary", has_text="German")).first
+        german.locator("summary").click()
+        german.get_by_label("Visible to learners").check()
+        german.get_by_role("button", name="Save language").click()
+        saved()
+
+        visit("/courses", "courses-two-languages")
+        page.get_by_role("combobox", name="Learning language").select_option("de")
+        expect(page.get_by_role("heading", name="German A1")).to_be_visible()
+        visit("/lessons/de-hello", "german-lesson")
+        page.get_by_label("Type your answer in German").fill("Hallo!")
+        page.get_by_role("button", name="Check answer").click()
+        expect(page.get_by_text("Correct · 100%")).to_be_visible()
+        page.get_by_role("button", name="Complete lesson").click()
+        page.wait_for_load_state("networkidle")
+        visit("/dashboard", "dashboard-german")
+        expect(page.get_by_role("button", name=re.compile("German.*55 XP"))).to_be_visible()
+        for width in (1280, 1440):
+            page.set_viewport_size({"width": width, "height": 900})
+            if page.evaluate("document.documentElement.scrollWidth") > width:
+                problems.append(f"the header is too wide at {width}px with two languages")
+        page.set_viewport_size({"width": 1280, "height": 900})
+        # Czech is untouched by German study, and switching back restores it.
+        page.get_by_role("combobox", name="Learning language").select_option("cs")
+        visit("/courses", "courses-czech-again")
+        expect(page.get_by_role("heading", name=re.compile("^A0"))).to_be_visible()
+
         # Phone width in Hindi.
         page.set_viewport_size({"width": 375, "height": 800})
         page.goto(BASE + "/profile")

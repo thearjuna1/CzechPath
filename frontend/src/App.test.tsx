@@ -508,3 +508,43 @@ describe('browser voice controls', () => {
     expect(screen.getByText('This browser does not support recording.')).toBeInTheDocument()
   })
 })
+
+describe('more than one learning language', () => {
+  const language = (code: string, name: string, direction: string) => ({ code, name, nativeName: name, direction, speechLocale: code, speechRate: 1, wordSeparation: 'SPACES' })
+  const lessonIn = (code: string, name: string, direction: string) => ({
+    id: 9, slug: 'm', title: 'Greetings', objective: 'o', summary: '', preview: true, premiumLocked: false,
+    estimatedMinutes: 5, sections: [], vocabulary: [],
+    exercises: [{ id: 1, exerciseType: 'TRANSLATION', sortOrder: 1, promptCzech: '', promptText: 'Say hello', options: [] }],
+    target: language(code, name, direction),
+  })
+
+  it('writes right to left and names the language being learned', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input) === '/api/auth/me') return jsonResponse({ message: 'Authentication required.' }, 401)
+      return jsonResponse(lessonIn('ar', 'Arabic', 'RTL'))
+    })
+    renderApp('/lessons/m')
+
+    const input = await screen.findByRole('textbox', { name: 'Type your answer in Arabic' })
+    expect(input).toHaveAttribute('dir', 'rtl')
+    expect(input).toHaveAttribute('lang', 'ar')
+  })
+
+  it('offers a language switcher and asks for that language\'s courses', async () => {
+    const asked: string[] = []
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      asked.push(url)
+      if (url === '/api/auth/me') return jsonResponse({ message: 'Authentication required.' }, 401)
+      if (url === '/api/languages') return jsonResponse([language('cs', 'Czech', 'LTR'), language('de', 'German', 'LTR')])
+      return jsonResponse([])
+    })
+    const user = userEvent.setup()
+    renderApp('/courses')
+
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Learning language' }), 'de')
+
+    await waitFor(() => expect(asked).toContain('/api/curriculum/courses?language=en&target=de'))
+    expect(localStorage.getItem('czechpath-learning')).toBe('de')
+  })
+})
