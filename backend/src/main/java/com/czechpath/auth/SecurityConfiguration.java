@@ -82,6 +82,8 @@ public class SecurityConfiguration {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
                 .requestCache(cache -> cache.requestCache(new org.springframework.security.web.savedrequest.NullRequestCache()))
                 .authorizeHttpRequests(authorize -> authorize
+                        // Lets a server error reach the browser as itself, not as "Access denied".
+                        .requestMatchers("/error").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/public/**", "/api/auth/csrf",
                                 "/api/auth/me", "/api/curriculum/courses",
                                 "/api/curriculum/courses/**", "/api/curriculum/lessons/*", "/api/curriculum/audio/*",

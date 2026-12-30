@@ -34,6 +34,10 @@ jobs:
           --health-interval=5s
           --health-timeout=5s
           --health-retries=20
+      mailpit:
+        image: axllent/mailpit:latest
+        ports:
+          - 1025:1025
     env:
       DB_URL: jdbc:mysql://127.0.0.1:3306/czechpath?useUnicode=true&characterEncoding=UTF-8&characterSetResults=utf8mb4&connectionCollation=utf8mb4_unicode_ci
       DB_USERNAME: czechpath
@@ -65,5 +69,4 @@ jobs:
         env:
           MYSQL_PWD: root-ci-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
-          pip install bcrypt
           python3 tools/tutor/check.py

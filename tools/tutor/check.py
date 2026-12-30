@@ -1,7 +1,7 @@
 """Talks to the tutor through the real API with a real local model and prints every reply.
 
-Needs a running backend, the `mysql` client (MYSQL_HOST, MYSQL_PWD) and the `bcrypt` package.
-It creates one verified test account in that database, so point it at a test database only.
+Needs a running backend with a mail server and the `mysql` client (MYSQL_HOST, MYSQL_PWD).
+It registers one test account and marks it verified in that database, so point it at a test database only.
 """
 import json
 import os
@@ -10,8 +10,6 @@ import sys
 import time
 import urllib.error
 import urllib.request
-
-import bcrypt
 
 BASE = os.environ.get("BASE_URL", "http://127.0.0.1:8080")
 EMAIL, PASSWORD = "tutor-check@example.test", "Tutor-check-passw0rd!"
@@ -34,9 +32,6 @@ def sql(statement):
 
 
 def main():
-    digest = bcrypt.hashpw(PASSWORD.encode(), bcrypt.gensalt(12, prefix=b"2a")).decode()
-    sql("INSERT INTO users (email,password_hash,display_name,email_verified,enabled,created_at,updated_at) "
-        f"VALUES ('{EMAIL}','{digest}','Tutor Check',1,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))")
     cookies = {}
 
     def send(path, data=None, headers=None):
@@ -59,6 +54,8 @@ def main():
         headers = {"Content-Type": "application/json", "X-XSRF-TOKEN": token}
         return send(path, json.dumps(body).encode(), headers)
 
+    call("/api/auth/register", {"displayName": "Tutor Check", "email": EMAIL, "password": PASSWORD})
+    sql(f"UPDATE users SET email_verified=1 WHERE email='{EMAIL}'")
     call("/api/auth/login", {"email": EMAIL, "password": PASSWORD})
     failures = 0
     for teaching, scenario, level, message in CASES:
