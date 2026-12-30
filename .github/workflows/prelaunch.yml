@@ -1,0 +1,42 @@
+name: Pre-launch audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/prelaunch-tests"]
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      COMPOSE: docker compose --env-file deploy/.env -f docker-compose.production.yml -f docker-compose.selfhost.yml -f tools/deploy/ci-mail.yml
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure a throwaway server
+        run: |
+          sed -e 's/^CZECHPATH_HOSTNAME=.*/CZECHPATH_HOSTNAME=localhost/' \
+              -e 's#^APP_BASE_URL=.*#APP_BASE_URL=https://localhost#' \
+              -e "s/^DB_PASSWORD=.*/DB_PASSWORD=ci-${{ github.run_id }}/" \
+              -e "s/^MYSQL_ROOT_PASSWORD=.*/MYSQL_ROOT_PASSWORD=root-ci-${{ github.run_id }}/" \
+              -e 's/^MAIL_HOST=.*/MAIL_HOST=mailpit/' -e 's/^MAIL_PORT=.*/MAIL_PORT=1025/' \
+              -e 's/^MAIL_SMTP_AUTH=.*/MAIL_SMTP_AUTH=false/' -e 's/^MAIL_SMTP_STARTTLS=.*/MAIL_SMTP_STARTTLS=false/' \
+              -e 's/^CZECHPATH_ADMIN_EMAIL=.*/CZECHPATH_ADMIN_EMAIL=admin@example.com/' \
+              -e 's/^CZECHPATH_OPERATOR_NAME=.*/CZECHPATH_OPERATOR_NAME=CI/' \
+              -e 's/^CZECHPATH_CONTACT_EMAIL=.*/CZECHPATH_CONTACT_EMAIL=ci@example.com/' \
+              deploy/.env.example > deploy/.env
+      - name: Build and start the production containers
+        run: $COMPOSE up -d --build --wait --wait-timeout 600
+      - run: pip install playwright && playwright install --with-deps chromium
+      - name: Audit
+        run: mkdir -p audit-screenshots && python3 tools/audit/check.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audit-screenshots
+          path: audit-screenshots
+      - if: failure()
+        run: $COMPOSE logs --tail 60 backend
