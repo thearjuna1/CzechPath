@@ -259,7 +259,9 @@ def main():
                 problems.append(f"the header is too wide at {width}px with two languages")
         page.set_viewport_size({"width": 1280, "height": 900})
         # Czech is untouched by German study, and switching back restores it.
-        page.get_by_role("combobox", name="Learning language").select_option("cs")
+        # The choice is saved to the account first; leaving the page before then would lose it.
+        with page.expect_response(lambda r: r.url.endswith("/api/languages/me") and r.request.method == "PUT"):
+            page.get_by_role("combobox", name="Learning language").select_option("cs")
         visit("/courses", "courses-czech-again")
         expect(page.get_by_role("heading", name=re.compile("^A0"))).to_be_visible()
 
