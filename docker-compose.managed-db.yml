@@ -1,0 +1,5 @@
+# Add this file when MySQL is a managed service reached over certificate-verified TLS.
+services:
+  backend:
+    volumes:
+      - ./deploy/mysql-truststore.p12:/run/secrets/mysql-truststore.p12:ro

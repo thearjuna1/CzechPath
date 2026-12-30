@@ -31,6 +31,10 @@ spring:
           starttls:
             enable: ${MAIL_SMTP_STARTTLS:true}
 management:
+  health:
+    mail:
+      # A mail outage must not mark the whole site as down.
+      enabled: false
   endpoints:
     web:
       exposure:
