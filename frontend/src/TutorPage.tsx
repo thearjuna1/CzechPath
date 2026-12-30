@@ -18,7 +18,7 @@ type Conversation = {
 }
 
 type Scenario = { id: string; title: string; titleHi: string; minLevel: string }
-type Usage = { usedToday: number; dailyLimit: number; suggestedLevel: string }
+type Usage = { usedToday: number; dailyLimit: number; suggestedLevel: string; available?: boolean }
 const levels = ['A0', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2']
 
 type Message = {
