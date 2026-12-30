@@ -16,6 +16,8 @@ HI = {'Four':'चार','Ten':'दस','Cheap':'सस्ता','Fresh':'त�
       'Tea':'चाय','Sugar':'चीनी','Monday':'सोमवार','Sunday':'रविवार','To cook':'खाना पकाना','To return':'लौटना',
       'Ticket':'टिकट','Platform':'प्लेटफ़ॉर्म','Yesterday':'बीता हुआ कल','Weekend':'सप्ताहांत','Signature':'हस्ताक्षर',
       'Form':'फ़ॉर्म',
+      'Salary':'वेतन','Experience':'अनुभव','Compromise':'समझौता','Reasonable':'समझदारी भरा','Opinion':'राय','Critic':'आलोचक',
+      'Landlord':'मकान-मालिक','Obliged':'बाध्य','To describe':'वर्णन करना','To rewrite':'दोबारा लिखना','Miracle':'चमत्कार','Reportedly, they say':'सुना है',
       'Time limit':'समय-सीमा','Application, request':'आवेदन','Publication':'प्रकाशन','Municipal assembly':'नगर परिषद',
       'So to speak':'यूँ कहें कि','Judging by':'के आधार पर अनुमान से','Nevertheless':'फिर भी','At the very least':'कम से कम','Rest':'आराम','Stress':'तनाव','Source':'स्रोत','Claim':'दावा','Meeting':'बैठक','Kind regards':'सादर'}
 TYPES = dict(MC='MULTIPLE_CHOICE', TR='TRANSLATION', FB='FILL_IN_THE_BLANKS', WM='WORD_MATCHING',

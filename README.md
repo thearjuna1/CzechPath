@@ -67,11 +67,11 @@ Each language keeps its own progress, XP and streak, and XP also counts towards 
 
 ## Upgrading an existing database
 
-Migrations V22 to V24 run on startup. V22 marks existing courses and learner data as Czech. V23 adds C1 and C2 lessons and V24 publishes them. MySQL cannot roll back most schema changes, so **take a database backup first**.
+Migrations V22 to V25 run on startup. V22 marks existing courses and learner data as Czech. V23 adds C1 and C2 lessons V24 publishes them, and V25 adds three more lessons to each level. MySQL cannot roll back most schema changes, so **take a database backup first**.
 
 ## What is incomplete
 
-- C1 and C2 have only a few drafted lessons, not a full course. They are published but have not been reviewed by a native Czech speaker.
+- C1 and C2 have six lessons each, not a full course. They are published, marked as an early preview, and have not been reviewed by a native Czech speaker.
 - No other language has course content; tests add sample lessons to check that the system works.
 - Explanations and the interface are available in English and Hindi only.
 - Tutor answers from a real local model have not been tested for any language.

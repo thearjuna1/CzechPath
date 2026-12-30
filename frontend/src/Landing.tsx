@@ -19,8 +19,8 @@ const levels = [
   { code: 'A2', rise: 72, name: 'Getting around', can: 'Handle shops, transport and appointments, and talk about the past.' },
   { code: 'B1', rise: 46, name: 'Independent', can: 'Tell stories, give opinions and cope with most situations while travelling.' },
   { code: 'B2', rise: 50, name: 'Confident', can: 'Follow discussions, argue a point and write clear, detailed messages.' },
-  { code: 'C1', rise: 28, name: 'Advanced', can: 'Work and study in Czech, with idioms and a formal or informal voice.' },
-  { code: 'C2', rise: 16, name: 'Mastery', can: 'Understand nearly everything and express fine shades of meaning.' },
+  { code: 'C1', rise: 28, preview: true, name: 'Advanced', can: 'Work and study in Czech, with idioms and a formal or informal voice.' },
+  { code: 'C2', rise: 16, preview: true, name: 'Mastery', can: 'Understand nearly everything and express fine shades of meaning.' },
 ]
 
 export default function Landing() {
@@ -107,6 +107,7 @@ function LevelPath() {
       <div>
         <h3 className="font-display text-2xl font-bold">{level.code}: {t(level.name)}</h3>
         <p className="mt-2 max-w-2xl text-slate-600 dark:text-slate-300">{t(level.can)}</p>
+        {level.preview && <p className="mt-2 text-sm font-bold text-slate-500">{t('Early preview: a few lessons, not yet reviewed by a native Czech speaker.')}</p>}
       </div>
       <Link to="/courses" className="button-secondary shrink-0 text-center">{t('Browse courses')}</Link>
     </div>
