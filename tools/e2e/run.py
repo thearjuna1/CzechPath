@@ -204,7 +204,9 @@ def main():
             form.get_by_label(label).fill(value)
         form.get_by_role("button", name="Create course").click()
         saved()
-        course = page.locator("details", has=page.locator("summary", has_text="DE · A1 · German A1")).last
+        # The course and its first unit share a title, so look in the Courses panel only.
+        courses = page.locator("section", has=page.get_by_role("heading", name="Courses", exact=True))
+        course = courses.locator("details", has=page.locator("summary", has_text="DE · A1 · German A1"))
         course.locator("summary").click()
         course.get_by_role("button", name="Publish", exact=True).click()
         expect(course.get_by_role("button", name="Unpublish")).to_be_visible()
