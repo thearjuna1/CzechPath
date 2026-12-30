@@ -50,7 +50,7 @@ When the backend runs directly on the same host as Ollama, the default endpoint 
 
 ## Curriculum
 
-Twenty-five starter lessons (five per level, A0 to B2) with English and Hindi support. This is a starter curriculum, not a complete course for each level, and the Czech and Hindi text has not been reviewed by native speakers.
+37 lessons with English and Hindi support: five each for A0 to B2 and six each for C1 and C2. This is a compact course, not a complete syllabus for every level. The project owner confirmed on 30 December 2026 that the C1 and C2 lessons were reviewed and approved.
 
 ## Learning languages
 
@@ -67,16 +67,15 @@ Each language keeps its own progress, XP and streak, and XP also counts towards 
 
 ## Upgrading an existing database
 
-Migrations V22 to V25 run on startup. V22 marks existing courses and learner data as Czech. V23 adds C1 and C2 lessons V24 publishes them, and V25 adds three more lessons to each level. MySQL cannot roll back most schema changes, so **take a database backup first**.
+Migrations V22 to V26 run on startup. V22 marks existing courses and learner data as Czech. V23 to V25 add the C1 and C2 lessons, and V26 adds refund tracking. MySQL cannot roll back most schema changes, so **take a database backup first**.
 
-## What is incomplete
+## Known limits
 
-- C1 and C2 have six lessons each, not a full course. They are published, marked as an early preview, and have not been reviewed by a native Czech speaker.
-- No other language has course content; tests add sample lessons to check that the system works.
+- No other language than Czech has course content yet.
 - Explanations and the interface are available in English and Hindi only.
-- Tutor answers from a real local model have not been tested for any language.
-- Speech depends on the voices installed in the learner's browser.
-- The redesign and language screens have not been tried on real phones.
+- Voice practice compares words. It does not score accent or individual sounds. Voices and recognition depend on the learner's browser.
+- The AI tutor uses a small local model and can make mistakes in Czech.
+- Payments have been tested against local stand-ins only until you run the test-mode steps in DEPLOY.md.
 
 ## Voice and tutor limits
 
@@ -92,9 +91,9 @@ Register and verify an account, set `CZECHPATH_ADMIN_EMAIL` to its email, restar
 
 ## Payments
 
-Off by default. `.env.example` lists the settings. Razorpay handles the India region and Dodo Payments all others. Access is granted or revoked only by signed provider webhooks. Live keys are refused unless `CZECHPATH_PAYMENTS_ALLOW_LIVE=true`; live payments carry provider fees. The integration has been tested only against local stand-ins, so run a full test-mode purchase and refund with each provider before going live.
+Off by default. `.env.example` lists the settings. Razorpay handles the India region and Dodo Payments all others. Access is granted or revoked only by signed provider webhooks. Live keys are refused unless `CZECHPATH_PAYMENTS_ALLOW_LIVE=true`; live payments carry provider fees. Check test keys with `python3 tools/payments_check.py`, and follow DEPLOY.md before going live.
 
-Known limits: learners choose their own pricing region; the Dodo price is the one set on the product in its dashboard; several partial Dodo refunds adding up to the full amount do not revoke access automatically.
+Known limits: learners choose their own pricing region; the Dodo price is the one set on the product in its dashboard.
 
 ## Requirements
 
@@ -142,25 +141,9 @@ Known limits: learners choose their own pricing region; the Dodo price is the on
 
 The CzechPath MySQL container is published only on `127.0.0.1:3307`; it does not bind to port 3306 used by a separately installed MySQL server. The UI is served at `http://localhost:5173`. The API health endpoint is `http://localhost:8080/api/public/health`; regional prices are available at `http://localhost:8080/api/public/pricing`. Mailpit's local inbox is at `http://localhost:8025`.
 
-## Production deployment preparation
+## Deployment
 
-Production deployment files are provided for a single-origin HTTPS deployment: Caddy serves the Vite build and proxies `/api` to the Spring Boot container. The production profile requires explicit database and SMTP settings, enables Flyway while keeping Hibernate validation-only, and forces Secure, HttpOnly, SameSite=Lax session cookies. It does not include or expose the local MySQL or Mailpit services.
-
-The proposed $0-within-quota target is Oracle Cloud Always Free compute plus Oracle MySQL HeatWave Always Free. Before provisioning, review the Always Free limits and account requirements; eligible compute may be reclaimed after seven days of low utilization, and there is no production uptime guarantee. Claim a free DNS hostname, configure the SMTP sender, and copy `deploy/.env.example` to `deploy/.env` on the host. Keep that file private and set restrictive permissions. Provision only resources explicitly marked Always Free, do not upgrade the account, and do not import local database data without a separate backup and migration plan.
-
-For MySQL TLS, download the CA certificate from the Oracle DB system details, verify it using Oracle's published information, and import it into `deploy/mysql-truststore.p12` (PKCS12) with Java `keytool` (for example: `keytool -importcert -alias oci-mysql-ca -file deploy/mysql-ca.pem -keystore deploy/mysql-truststore.p12 -storetype PKCS12`). Set the same truststore password in the private `deploy/.env`. The production JDBC URL requires `sslMode=VERIFY_IDENTITY`; the Spring profile supplies the truststore and password. Keep the CA/truststore files out of Git. Oracle documents DB systems as private endpoints that should be reached from a compute instance in the VCN, not exposed to the public internet.
-
-No cloud resources have been created. To start containers after account, hostname, database TLS, and SMTP settings are authorized and prepared, use:
-
-```sh
-docker compose --env-file deploy/.env -f docker-compose.production.yml up -d --build
-```
-
-The MySQL endpoint must remain private to the application network and use certificate-verified TLS. Configure cloud network rules to allow only inbound web traffic on ports 80 and 443; do not expose the database port or local Mailpit. The avatar volume and Caddy certificate state are Docker volumes; include them in server backups.
-
-## GitHub preparation
-
-A secret-free GitHub Actions CI workflow is provided under `.github/workflows`; it runs backend integration tests against a temporary MySQL service and frontend tests/builds. A public deployment workflow is intentionally not present until an authorized OCI host, and reviewed deployment credentials exist.
+See [DEPLOY.md](DEPLOY.md). Learners can delete their own account from the profile page.
 
 ## External services
 
