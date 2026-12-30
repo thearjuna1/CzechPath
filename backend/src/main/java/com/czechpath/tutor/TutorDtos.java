@@ -38,7 +38,8 @@ public final class TutorDtos {
     record OllamaMessage(String role, String content) {
     }
 
-    record OllamaRequest(String model, List<OllamaMessage> messages, boolean stream) {
+    record OllamaRequest(String model, List<OllamaMessage> messages, boolean stream,
+                        java.util.Map<String, Object> options) {
     }
 
     record OllamaResponse(OllamaMessage message) {

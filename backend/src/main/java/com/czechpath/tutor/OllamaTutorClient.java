@@ -4,6 +4,7 @@ import com.czechpath.tutor.TutorDtos.OllamaMessage;
 import com.czechpath.tutor.TutorDtos.OllamaRequest;
 import com.czechpath.tutor.TutorDtos.OllamaResponse;
 import java.util.List;
+import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -32,7 +33,9 @@ public class OllamaTutorClient {
         try {
             OllamaResponse response = restClient.post()
                     .uri("/api/chat")
-                    .body(new OllamaRequest(model, messages, false))
+                    // A low temperature keeps small models closer to correct grammar; the cap bounds reply time.
+                    .body(new OllamaRequest(model, messages, false,
+                            Map.of("temperature", 0.3, "num_predict", 350, "num_ctx", 4096)))
                     .retrieve()
                     .body(OllamaResponse.class);
             if (response == null || response.message() == null

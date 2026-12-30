@@ -1,0 +1,68 @@
+"""Talks to the tutor through the real API with a real local model and prints every reply.
+
+Needs a running backend, the `mysql` client (MYSQL_HOST, MYSQL_PWD) and the `bcrypt` package.
+It creates one verified test account in that database, so point it at a test database only.
+"""
+import http.cookiejar
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.request
+
+import bcrypt
+
+BASE = os.environ.get("BASE_URL", "http://localhost:8080")
+EMAIL, PASSWORD = "tutor-check@example.test", "Tutor-check-passw0rd!"
+
+CASES = [
+    # teaching language, scenario, level, what the learner writes
+    ("en", "cafe", "A0", "Dobrý den. Káva, prosím."),
+    ("en", "introductions", "A1", "Ahoj, já jsem Priya. Jsem z Indie."),
+    ("en", "shopping", "A2", "Dobrý den, chci koupit dva chleba a jeden mléko."),
+    ("hi", "directions", "A1", "Promiňte, kde je nádraží?"),
+    ("en", "interview", "B1", "Pracoval jsem tři roky jako programátor a rád bych se dál rozvíjel."),
+    ("en", "free", "B2", "What is the difference between 'jít' and 'chodit'?"),
+]
+
+
+def sql(statement):
+    command = ["mysql", "--default-character-set=utf8mb4", "-u", os.environ.get("MYSQL_USER", "root"),
+               "-h", os.environ.get("MYSQL_HOST", "127.0.0.1"), "czechpath", "-e", statement]
+    subprocess.run(command, check=True)
+
+
+def main():
+    digest = bcrypt.hashpw(PASSWORD.encode(), bcrypt.gensalt(12, prefix=b"2a")).decode()
+    sql("INSERT INTO users (email,password_hash,display_name,email_verified,enabled,created_at,updated_at) "
+        f"VALUES ('{EMAIL}','{digest}','Tutor Check',1,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))")
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+
+    def call(path, body=None):
+        headers = {}
+        data = None
+        if body is not None:
+            token = json.load(opener.open(BASE + "/api/auth/csrf"))["token"]
+            headers = {"Content-Type": "application/json", "X-XSRF-TOKEN": token}
+            data = json.dumps(body).encode()
+        return json.load(opener.open(urllib.request.Request(BASE + path, data, headers), timeout=600))
+
+    call("/api/auth/login", {"email": EMAIL, "password": PASSWORD})
+    failures = 0
+    for teaching, scenario, level, message in CASES:
+        started = time.time()
+        try:
+            reply = call("/api/tutor/chat", {"message": message, "teachingLanguage": teaching,
+                                             "scenario": scenario, "level": level, "targetLanguage": "cs"})
+            content = reply["assistantMessage"]["content"]
+        except Exception as error:  # noqa: BLE001 - report every case
+            content, failures = f"FAILED: {error}", failures + 1
+        if "CZ:" not in content:
+            print("(no CZ: line)")
+        print(f"\n=== {level} {scenario} [{teaching}] {time.time() - started:.0f}s\nLearner: {message}\n{content}")
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == "__main__":
+    main()
