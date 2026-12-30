@@ -67,7 +67,7 @@ for name, sql, expected in [
         ("streaks copied", "SELECT COUNT(*) FROM streak_states s JOIN streak_language l ON l.user_id=s.user_id "
          "AND l.language_id=1 AND l.current_streak=s.current_streak AND l.longest_streak=s.longest_streak", "3"),
         ("learners enrolled", "SELECT COUNT(*) FROM user_languages", "3"),
-        ("published C1/C2 courses", "SELECT COUNT(*) FROM courses WHERE cefr_code IN ('C1','C2') AND published", "0")]:
+        ("published C1/C2 courses", "SELECT COUNT(*) FROM courses WHERE cefr_code IN ('C1','C2') AND published", "2")]:
     actual = q(sql).strip()
     print(f"{name}: {actual}")
     if actual != expected:

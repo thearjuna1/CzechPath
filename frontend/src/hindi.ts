@@ -174,7 +174,6 @@ export const hindi: Record<string, string> = {
   "One path, seven levels": "एक रास्ता, सात स्तर",
   "Choose a star to see what you can do at that level.": "किसी तारे को चुनकर देखें कि उस स्तर पर आप क्या कर पाएँगे।",
   "Browse courses": "कोर्स देखें",
-  "Planned, not available yet": "योजना में है, अभी उपलब्ध नहीं",
   "First words": "पहले शब्द",
   "Greet people, say who you are and read the Czech alphabet.": "अभिवादन करें, अपना परिचय दें और चेक वर्णमाला पढ़ें।",
   "Everyday basics": "रोज़मर्रा की बुनियाद",

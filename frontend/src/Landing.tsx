@@ -14,13 +14,13 @@ const previewWords = [
 
 /** `rise` is the height of each star in the path, in percent from the top. */
 const levels = [
-  { code: 'A0', rise: 82, open: true, name: 'First words', can: 'Greet people, say who you are and read the Czech alphabet.' },
-  { code: 'A1', rise: 68, open: true, name: 'Everyday basics', can: 'Order food, ask prices and talk about your family and day.' },
-  { code: 'A2', rise: 72, open: true, name: 'Getting around', can: 'Handle shops, transport and appointments, and talk about the past.' },
-  { code: 'B1', rise: 46, open: true, name: 'Independent', can: 'Tell stories, give opinions and cope with most situations while travelling.' },
-  { code: 'B2', rise: 50, open: true, name: 'Confident', can: 'Follow discussions, argue a point and write clear, detailed messages.' },
-  { code: 'C1', rise: 28, open: false, name: 'Advanced', can: 'Work and study in Czech, with idioms and a formal or informal voice.' },
-  { code: 'C2', rise: 16, open: false, name: 'Mastery', can: 'Understand nearly everything and express fine shades of meaning.' },
+  { code: 'A0', rise: 82, name: 'First words', can: 'Greet people, say who you are and read the Czech alphabet.' },
+  { code: 'A1', rise: 68, name: 'Everyday basics', can: 'Order food, ask prices and talk about your family and day.' },
+  { code: 'A2', rise: 72, name: 'Getting around', can: 'Handle shops, transport and appointments, and talk about the past.' },
+  { code: 'B1', rise: 46, name: 'Independent', can: 'Tell stories, give opinions and cope with most situations while travelling.' },
+  { code: 'B2', rise: 50, name: 'Confident', can: 'Follow discussions, argue a point and write clear, detailed messages.' },
+  { code: 'C1', rise: 28, name: 'Advanced', can: 'Work and study in Czech, with idioms and a formal or informal voice.' },
+  { code: 'C2', rise: 16, name: 'Mastery', can: 'Understand nearly everything and express fine shades of meaning.' },
 ]
 
 export default function Landing() {
@@ -99,7 +99,7 @@ function LevelPath() {
         style={{ left: `${x(index)}%`, top: `${item.rise}%` }}
         className={`absolute grid h-11 w-11 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border text-sm font-bold transition sm:h-14 sm:w-14 ${
           index === chosen ? 'border-aqua bg-cobalt text-white shadow-glow'
-            : `bg-cream hover:border-cobalt dark:bg-slate-900 ${item.open ? 'border-cobalt/50' : 'border-dashed border-slate-400 text-slate-500'}`}`}>
+            : 'border-cobalt/50 bg-cream hover:border-cobalt dark:bg-slate-900'}`}>
         {item.code}
       </button>)}
     </div>
@@ -108,9 +108,7 @@ function LevelPath() {
         <h3 className="font-display text-2xl font-bold">{level.code}: {t(level.name)}</h3>
         <p className="mt-2 max-w-2xl text-slate-600 dark:text-slate-300">{t(level.can)}</p>
       </div>
-      {level.open
-        ? <Link to="/courses" className="button-secondary shrink-0 text-center">{t('Browse courses')}</Link>
-        : <span className="shrink-0 rounded-full border border-dashed border-slate-400 px-4 py-2 text-sm font-bold text-slate-500">{t('Planned, not available yet')}</span>}
+      <Link to="/courses" className="button-secondary shrink-0 text-center">{t('Browse courses')}</Link>
     </div>
   </section>
 }

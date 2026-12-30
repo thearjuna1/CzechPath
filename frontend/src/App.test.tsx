@@ -92,13 +92,13 @@ describe('CzechPath public pages', () => {
     expect(localStorage.getItem('czechpath-theme')).toBe('light')
   })
 
-  it('shows what each CEFR level covers and marks C1 and C2 as planned', async () => {
+  it('shows what each CEFR level covers including C1 and C2', async () => {
     const user = userEvent.setup()
     renderApp()
 
     await user.click(screen.getByRole('button', { name: 'C1' }))
     expect(screen.getByRole('heading', { name: 'C1: Advanced' })).toBeInTheDocument()
-    expect(screen.getByText('Planned, not available yet')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Browse courses' })).toHaveAttribute('href', '/courses')
     await user.click(screen.getByRole('button', { name: 'B1' }))
     expect(screen.getByRole('link', { name: 'Browse courses' })).toHaveAttribute('href', '/courses')
   })

@@ -1,6 +1,6 @@
 # CzechPath
 
-**Your journey to Czech fluency.** CzechPath is a mobile-first Czech-learning platform planned for English- and Hindi-speaking learners, from pre-beginner (A0) through B2, with C1 and C2 in draft. Administrators can add further learning languages.
+**Your journey to Czech fluency.** CzechPath is a mobile-first Czech-learning platform planned for English- and Hindi-speaking learners, from pre-beginner (A0) through B2, plus short C1 and C2 courses. Administrators can add further learning languages.
 
 > CzechPath is a learning platform and does not issue an official government CEFR certificate.
 
@@ -67,11 +67,11 @@ Each language keeps its own progress, XP and streak, and XP also counts towards 
 
 ## Upgrading an existing database
 
-Migrations V22 and V23 run on startup. V22 marks existing courses and learner data as Czech. V23 adds draft C1 and C2 lessons, unpublished. MySQL cannot roll back most schema changes, so **take a database backup first**.
+Migrations V22 to V24 run on startup. V22 marks existing courses and learner data as Czech. V23 adds C1 and C2 lessons and V24 publishes them. MySQL cannot roll back most schema changes, so **take a database backup first**.
 
 ## What is incomplete
 
-- C1 and C2 have only a few drafted lessons, not a full course. Keep them unpublished until a native Czech speaker has reviewed them.
+- C1 and C2 have only a few drafted lessons, not a full course. They are published but have not been reviewed by a native Czech speaker.
 - No other language has course content; tests add sample lessons to check that the system works.
 - Explanations and the interface are available in English and Hindi only.
 - Tutor answers from a real local model have not been tested for any language.
