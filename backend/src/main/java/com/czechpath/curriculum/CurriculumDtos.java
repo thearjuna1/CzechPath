@@ -1,9 +1,11 @@
 package com.czechpath.curriculum;
 
+import com.czechpath.language.LearningLanguage;
 import java.util.List;
 
 record CourseSummary(
-        long id, String slug, String cefrCode, int sortOrder, String title, String description) {
+        long id, String slug, String cefrCode, int sortOrder, String title, String description,
+        String languageCode) {
 }
 
 record UnitSummary(long id, String slug, int sortOrder, String title, String description,
@@ -15,7 +17,7 @@ record LessonSummary(long id, String slug, int sortOrder, String title, String o
 }
 
 record CourseDetail(long id, String slug, String cefrCode, int sortOrder, String title,
-                    String description, List<UnitSummary> units) {
+                    String description, String languageCode, List<UnitSummary> units) {
 }
 
 record SectionDto(long id, String sectionType, int sortOrder, String title, String body) {
@@ -38,7 +40,17 @@ record ExerciseAttemptHistory(long attemptId, long exerciseId, String exerciseTy
 record LessonDetail(long id, String slug, String title, String objective, String summary,
                     boolean preview, boolean premiumLocked, int estimatedMinutes,
                     List<SectionDto> sections, List<VocabularyDto> vocabulary,
-                    List<ExerciseDto> exercises) {
+                    List<ExerciseDto> exercises, TargetLanguageDto target) {
+}
+
+/** What the browser needs to show and speak the language a lesson teaches. */
+record TargetLanguageDto(String code, String name, String nativeName, String direction,
+                         String speechLocale, double speechRate, String wordSeparation) {
+    static TargetLanguageDto of(LearningLanguage language) {
+        return new TargetLanguageDto(language.code(), language.name(), language.nativeName(),
+                language.direction(), language.speechLocale(), language.speechRate().doubleValue(),
+                language.wordSeparation());
+    }
 }
 
 record ProgressResponse(long lessonId, String slug, String status, int attempts,

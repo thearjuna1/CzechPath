@@ -20,7 +20,13 @@ record GamificationSnapshot(
         List<AchievementDto> achievements,
         List<NotificationDto> notifications,
         int unreadNotifications,
-        List<WeeklyActivityDto> weeklyActivity) {
+        List<WeeklyActivityDto> weeklyActivity,
+        String languageCode,
+        List<LanguageProgressDto> languages) {
+}
+
+record LanguageProgressDto(String code, String name, String nativeName, int xp, int currentStreak,
+                           int longestStreak, int lessonsCompleted) {
 }
 
 record CefrProgressDto(String code, int completed, int total, int percent) {

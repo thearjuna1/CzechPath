@@ -25,15 +25,18 @@ public class CurriculumController {
 
     @GetMapping("/courses")
     public List<CourseSummary> courses(
-            @RequestParam(defaultValue = "en") @Pattern(regexp = "en|hi") String language) {
-        return service.courses(language);
+            @RequestParam(defaultValue = "en") @Pattern(regexp = "en|hi") String language,
+            @RequestParam(required = false) String target,
+            Authentication authentication) {
+        return service.courses(language, target, authentication);
     }
 
     @GetMapping("/courses/{slug}")
     public CourseDetail course(
             @PathVariable String slug,
-            @RequestParam(defaultValue = "en") @Pattern(regexp = "en|hi") String language) {
-        return service.course(slug, language);
+            @RequestParam(defaultValue = "en") @Pattern(regexp = "en|hi") String language,
+            Authentication authentication) {
+        return service.course(slug, language, authentication);
     }
 
     @GetMapping("/lessons/{slug}")
@@ -53,8 +56,9 @@ public class CurriculumController {
     }
 
     @GetMapping("/dashboard")
-    public DashboardResponse dashboard(Authentication authentication) {
-        return service.dashboard(authentication);
+    public DashboardResponse dashboard(@RequestParam(required = false) String target,
+                                      Authentication authentication) {
+        return service.dashboard(target, authentication);
     }
 
     @PostMapping("/exercises/{exerciseId}/submit")

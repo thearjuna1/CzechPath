@@ -37,7 +37,7 @@ class AdminIntegrationTest {
     void catalogueAndStatisticsLoadAndAudioMustReallyBeAudio() throws Exception {
         var admin = user("boss@example.test").roles("ADMIN");
         mvc.perform(get("/api/admin/catalogue").with(admin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.levels.length()").value(5));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.levels.length()").value(7));
         mvc.perform(get("/api/admin/analytics").with(admin)).andExpect(status().isOk());
         long word = jdbc.queryForObject("SELECT MIN(id) FROM vocabulary", Long.class);
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders

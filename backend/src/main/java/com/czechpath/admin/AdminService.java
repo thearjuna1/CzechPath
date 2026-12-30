@@ -56,12 +56,16 @@ public class AdminService {
                        (SELECT COUNT(*) FROM exercise_attempts) exerciseAttempts,
                        (SELECT COUNT(*) FROM lesson_progress WHERE status='COMPLETED') lessonsCompleted
                 """));
-        result.put("courses", jdbc.queryForList("SELECT id,slug,cefr_code level FROM courses ORDER BY sort_order"));
+        result.put("courses", jdbc.queryForList("""
+                SELECT c.id,c.slug,c.cefr_code level,g.code language,g.native_name nativeName,g.text_direction direction
+                FROM courses c JOIN languages g ON g.id=c.language_id ORDER BY g.sort_order,c.sort_order
+                """));
         result.put("lessons", jdbc.queryForList("""
-                SELECT l.id,l.slug,c.cefr_code level,t.title,l.published,l.is_preview preview
+                SELECT l.id,l.slug,c.cefr_code level,g.code language,t.title,l.published,l.is_preview preview
                 FROM lessons l JOIN units u ON u.id=l.unit_id JOIN courses c ON c.id=u.course_id
+                JOIN languages g ON g.id=c.language_id
                 LEFT JOIN lesson_translations t ON t.lesson_id=l.id AND t.language_code='en'
-                ORDER BY c.sort_order,u.sort_order,l.sort_order
+                ORDER BY g.sort_order,c.sort_order,u.sort_order,l.sort_order
                 """));
         result.put("pricing", jdbc.queryForList("""
                 SELECT region_code region,currency,amount_minor amountMinor,display_amount displayAmount,active
@@ -84,8 +88,10 @@ public class AdminService {
 
     public Map<String, Object> lesson(long id) {
         Map<String, Object> lesson = new LinkedHashMap<>(one("""
-                SELECT id,slug,published,is_preview preview,estimated_minutes estimatedMinutes
-                FROM lessons WHERE id=?
+                SELECT l.id,l.slug,l.published,l.is_preview preview,l.estimated_minutes estimatedMinutes,
+                       g.code language,g.name languageName,g.native_name nativeName,g.text_direction direction
+                FROM lessons l JOIN units u ON u.id=l.unit_id JOIN courses c ON c.id=u.course_id
+                JOIN languages g ON g.id=c.language_id WHERE l.id=?
                 """, id));
         for (String language : List.of("en", "hi")) {
             List<Map<String, Object>> rows = jdbc.queryForList(
@@ -247,7 +253,7 @@ public class AdminService {
             }
         }
         List<String> choices = ORDER_TYPES.contains(type) && input.choices().isEmpty() && !input.answers().isEmpty()
-                ? List.of(input.answers().getFirst().split(" ")) : input.choices();
+                ? tiles(lessonId, input.answers().getFirst()) : input.choices();
         long id;
         if (exerciseId == null) {
             one("SELECT id FROM lessons WHERE id=?", lessonId);
@@ -334,18 +340,31 @@ public class AdminService {
         audit(lifetime ? "GRANT_ACCESS" : "REVOKE_ACCESS", "user " + userId);
     }
 
+    /** Words for spaced languages; single characters for scripts written without spaces. */
+    private List<String> tiles(long lessonId, String answer) {
+        String separation = jdbc.queryForObject("""
+                SELECT g.word_separation FROM lessons l JOIN units u ON u.id=l.unit_id
+                JOIN courses c ON c.id=u.course_id JOIN languages g ON g.id=c.language_id WHERE l.id=?
+                """, String.class, lessonId);
+        if ("CHARACTERS".equals(separation)) {
+            return answer.codePoints().filter(point -> !Character.isWhitespace(point))
+                    .mapToObj(Character::toString).toList();
+        }
+        return List.of(answer.trim().split("\\s+"));
+    }
+
     private String exerciseType(long lessonId, long exerciseId) {
         child("lesson_exercises", lessonId, exerciseId);
         return jdbc.queryForObject("SELECT exercise_type FROM lesson_exercises WHERE id=?", String.class, exerciseId);
     }
 
-    /** Pairs are entered as "Czech = meaning" lines, once for English and once for Hindi. */
+    /** Pairs are entered as "word = meaning" lines, once for English and once for Hindi. */
     private void saveMatching(long lessonId, Long exerciseId, ExerciseInput input) {
         Map<String, String> english = pairs(input.pairs());
         Map<String, String> hindi = pairs(input.pairsHi());
         if (!english.keySet().equals(hindi.keySet())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Use the same Czech words in the English and Hindi pairs.");
+                    "Use the same words in the English and Hindi pairs.");
         }
         String config = writeObject(Map.of("pairs", english));
         long id;
@@ -378,7 +397,7 @@ public class AdminService {
             if (parts.length != 2 || parts[0].isBlank() || parts[1].isBlank()
                     || result.put(parts[0].trim(), parts[1].trim()) != null) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                        "Write one pair per line as: Czech = meaning, with no repeats.");
+                        "Write one pair per line as: word = meaning, with no repeats.");
             }
         }
         if (result.size() < 2 || Set.copyOf(result.values()).size() != result.size()) {

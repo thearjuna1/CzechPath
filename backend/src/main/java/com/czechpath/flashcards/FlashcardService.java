@@ -13,6 +13,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import com.czechpath.language.LanguageService;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -25,8 +26,11 @@ import org.springframework.web.server.ResponseStatusException;
 public class FlashcardService {
     private final JdbcTemplate jdbc;
 
-    public FlashcardService(JdbcTemplate jdbc) {
+    private final LanguageService languages;
+
+    public FlashcardService(JdbcTemplate jdbc, LanguageService languages) {
         this.jdbc = jdbc;
+        this.languages = languages;
     }
 
     /** SQL condition and ordering for each revision view. Values are fixed here, never user text. */
@@ -43,8 +47,9 @@ public class FlashcardService {
             "recent", new String[]{"fp.last_reviewed_at>=DATE_SUB(?, INTERVAL 7 DAY)",
                     "fp.last_reviewed_at DESC,v.id"});
 
+    /** {@code target} is the language being learned; {@code language} the one explanations are in. */
     public List<Flashcard> cards(Authentication authentication, int limit, String language,
-                                 String view) {
+                                 String view, String target) {
         String[] filter = VIEWS.get(view);
         if (filter == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown revision view.");
@@ -59,6 +64,7 @@ public class FlashcardService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Language must be en or hi.");
         }
         boolean premiumAccess = hasPremiumAccess(userId, authentication);
+        long learning = languages.resolve(authentication, target).id();
         Timestamp now = Timestamp.valueOf(utcNow());
         return jdbc.query("""
                 SELECT v.id,v.czech_text,v.pronunciation,v.czech_example,
@@ -69,7 +75,7 @@ public class FlashcardService {
                 FROM vocabulary v
                 JOIN lessons l ON l.id=v.lesson_id AND l.published=TRUE
                 JOIN units u ON u.id=l.unit_id AND u.published=TRUE
-                JOIN courses c ON c.id=u.course_id AND c.published=TRUE
+                JOIN courses c ON c.id=u.course_id AND c.published=TRUE AND c.language_id=?
                 JOIN vocabulary_translations vt
                   ON vt.vocabulary_id=v.id AND vt.language_code=?
                 JOIN lesson_translations lt
@@ -90,23 +96,24 @@ public class FlashcardService {
                 fixUtf8(rs.getString("title")), rs.getInt("repetitions"),
                 rs.getInt("interval_days"), rs.getBigDecimal("ease_factor").doubleValue(),
                 rs.getTimestamp("due_at") == null ? null : isoUtc(rs.getTimestamp("due_at"))),
-                teachingLanguage, teachingLanguage, userId, premiumAccess, userId, now, limit);
+                learning, teachingLanguage, teachingLanguage, userId, premiumAccess, userId, now, limit);
     }
 
-    private int countView(long userId, boolean premiumAccess, String view) {
+    private int countView(long userId, long learning, boolean premiumAccess, String view) {
         return jdbc.queryForObject("""
                 SELECT COUNT(*) FROM flashcard_progress fp
                 JOIN vocabulary v ON v.id=fp.vocabulary_id
                 JOIN lessons l ON l.id=v.lesson_id AND l.published=TRUE
                 JOIN units u ON u.id=l.unit_id AND u.published=TRUE
-                JOIN courses c ON c.id=u.course_id AND c.published=TRUE
+                JOIN courses c ON c.id=u.course_id AND c.published=TRUE AND c.language_id=?
                 WHERE fp.user_id=? AND (l.is_preview=TRUE OR ?=TRUE) AND %s
                 """.formatted(VIEWS.get(view)[0]), Integer.class,
-                userId, premiumAccess, Timestamp.valueOf(utcNow()));
+                learning, userId, premiumAccess, Timestamp.valueOf(utcNow()));
     }
 
-    public FlashcardStats stats(Authentication authentication) {
+    public FlashcardStats stats(Authentication authentication, String target) {
         long userId = requireUser(authentication);
+        long learning = languages.resolve(authentication, target).id();
         boolean premiumAccess = hasPremiumAccess(userId, authentication);
         LocalDateTime todayStart = LocalDate.now(ZoneOffset.UTC).atStartOfDay();
         LocalDateTime tomorrowStart = todayStart.plusDays(1);
@@ -119,7 +126,7 @@ public class FlashcardService {
                         JOIN vocabulary rv ON rv.id=r.vocabulary_id
                         JOIN lessons rl ON rl.id=rv.lesson_id AND rl.published=TRUE
                         JOIN units ru ON ru.id=rl.unit_id AND ru.published=TRUE
-                        JOIN courses rc ON rc.id=ru.course_id AND rc.published=TRUE
+                        JOIN courses rc ON rc.id=ru.course_id AND rc.published=TRUE AND rc.language_id={language}
                         WHERE r.user_id=? AND
                           (rl.is_preview=TRUE OR ?=TRUE OR EXISTS (
                             SELECT 1 FROM access_entitlements ae
@@ -129,7 +136,7 @@ public class FlashcardService {
                         JOIN vocabulary rv ON rv.id=r.vocabulary_id
                         JOIN lessons rl ON rl.id=rv.lesson_id AND rl.published=TRUE
                         JOIN units ru ON ru.id=rl.unit_id AND ru.published=TRUE
-                        JOIN courses rc ON rc.id=ru.course_id AND rc.published=TRUE
+                        JOIN courses rc ON rc.id=ru.course_id AND rc.published=TRUE AND rc.language_id={language}
                         WHERE r.user_id=? AND r.reviewed_at>=? AND r.reviewed_at<? AND
                           (rl.is_preview=TRUE OR ?=TRUE OR EXISTS (
                             SELECT 1 FROM access_entitlements ae
@@ -138,21 +145,21 @@ public class FlashcardService {
                 FROM vocabulary v
                 JOIN lessons l ON l.id=v.lesson_id AND l.published=TRUE
                 JOIN units u ON u.id=l.unit_id AND u.published=TRUE
-                JOIN courses c ON c.id=u.course_id AND c.published=TRUE
+                JOIN courses c ON c.id=u.course_id AND c.published=TRUE AND c.language_id={language}
                 LEFT JOIN flashcard_progress fp ON fp.user_id=? AND fp.vocabulary_id=v.id
                 WHERE l.is_preview=TRUE OR ?=TRUE OR EXISTS (
                     SELECT 1 FROM access_entitlements ae
                     WHERE ae.user_id=? AND ae.revoked_at IS NULL
                 )
-                """, rs -> {
+                """.replace("{language}", Long.toString(learning)), rs -> {
             if (!rs.next()) {
                 return new FlashcardStats(0, 0, 0, 0, 0, 0, 0);
             }
             return new FlashcardStats(rs.getInt("due_cards"), rs.getInt("new_cards"),
                     rs.getInt("mastered_cards"), rs.getInt("reviews_today"),
                     rs.getInt("total_reviews"),
-                    countView(userId, premiumAccess, "difficult"),
-                    countView(userId, premiumAccess, "forgotten"));
+                    countView(userId, learning, premiumAccess, "difficult"),
+                    countView(userId, learning, premiumAccess, "forgotten"));
         }, Timestamp.valueOf(utcNow()), userId, premiumAccess, userId,
                 userId, Timestamp.valueOf(todayStart), Timestamp.valueOf(tomorrowStart),
                 premiumAccess, userId, userId, premiumAccess, userId);
@@ -167,9 +174,10 @@ public class FlashcardService {
                 JOIN lessons l ON l.id=v.lesson_id
                 JOIN units u ON u.id=l.unit_id AND u.published=TRUE
                 JOIN courses c ON c.id=u.course_id AND c.published=TRUE
+                JOIN languages g ON g.id=c.language_id AND (g.published=TRUE OR ?)
                 WHERE v.id=? AND l.published=TRUE
                 """, rs -> rs.next() ? new CardAccess(rs.getBoolean("is_preview")) : null,
-                vocabularyId);
+                LanguageService.isAdmin(authentication), vocabularyId);
         if (access == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Flashcard not found.");
         }

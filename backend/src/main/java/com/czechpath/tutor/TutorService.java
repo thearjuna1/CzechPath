@@ -18,6 +18,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import com.czechpath.language.LanguageService;
+import com.czechpath.language.LearningLanguage;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -37,12 +39,13 @@ public class TutorService {
     private final AppUserRepository users;
     private final OllamaTutorClient tutorClient;
     private final TransactionTemplate transactions;
+    private final LanguageService languages;
 
     private final int dailyLimit;
     private final int monthlyLimit;
 
     public TutorService(JdbcTemplate jdbc, AppUserRepository users, OllamaTutorClient tutorClient,
-                        TransactionTemplate transactions,
+                        TransactionTemplate transactions, LanguageService languages,
                         @Value("${czechpath.tutor.daily-message-limit:30}") int dailyLimit,
                         @Value("${czechpath.tutor.monthly-message-limit:3000}") int monthlyLimit) {
         this.dailyLimit = dailyLimit;
@@ -51,17 +54,27 @@ public class TutorService {
         this.users = users;
         this.tutorClient = tutorClient;
         this.transactions = transactions;
+        this.languages = languages;
     }
 
-    public List<Conversation> conversations(Authentication authentication) {
-        long userId = userId(authentication);
-        return jdbc.query("""
-                SELECT id, title, teaching_language, updated_at, version, scenario, cefr_level
-                FROM tutor_conversations WHERE user_id=? ORDER BY updated_at DESC, id DESC LIMIT 50
-                """, (rs, row) -> new Conversation(rs.getLong("id"), rs.getString("title"),
+    private static final String CONVERSATION_SELECT = """
+            SELECT t.id, t.title, t.teaching_language, t.updated_at, t.version, t.scenario, t.cefr_level,
+                   g.code target_code
+            FROM tutor_conversations t JOIN languages g ON g.id=t.language_id
+            """;
+
+    private static Conversation conversationRow(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new Conversation(rs.getLong("id"), rs.getString("title"),
                 rs.getString("teaching_language"), rs.getTimestamp("updated_at").toInstant(),
-                rs.getLong("version"),
-                rs.getString("scenario"), rs.getString("cefr_level")), userId);
+                rs.getLong("version"), rs.getString("scenario"), rs.getString("cefr_level"),
+                rs.getString("target_code"));
+    }
+
+    public List<Conversation> conversations(Authentication authentication, String target) {
+        long userId = userId(authentication);
+        return jdbc.query(CONVERSATION_SELECT
+                        + " WHERE t.user_id=? AND t.language_id=? ORDER BY t.updated_at DESC, t.id DESC LIMIT 50",
+                (rs, row) -> conversationRow(rs), userId, languages.resolve(authentication, target).id());
     }
 
     public List<Message> messages(Authentication authentication, long conversationId) {
@@ -91,10 +104,13 @@ public class TutorService {
                 prompt.add(new OllamaMessage(message.role(), message.content()));
             }
         }
+        // A conversation stays in the language it started in.
+        LearningLanguage learning = languages.resolve(authentication,
+                current != null ? current.targetLanguage() : request.targetLanguage());
         String scenarioId = current != null ? current.scenario()
                 : request.scenario() == null ? "free" : request.scenario();
         String level = current != null ? current.level()
-                : request.level() == null ? suggestedLevel(userId) : request.level();
+                : request.level() == null ? suggestedLevel(userId, learning.id()) : request.level();
         TutorScenarios.Scenario scenario = TutorScenarios.require(scenarioId);
         if (scenario == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown scenario.");
@@ -104,7 +120,7 @@ public class TutorService {
                     "This role-play starts at level " + scenario.minLevel() + ".");
         }
         prompt.add(0, new OllamaMessage("system",
-                TutorScenarios.systemPrompt(language, scenario, level)));
+                TutorScenarios.systemPrompt(language, scenario, level, learning.code(), learning.name())));
         prompt.add(new OllamaMessage("user", request.message().trim()));
         LocalDate today = LocalDate.now(ZoneOffset.UTC);
         reserveMessage(userId, today);
@@ -130,10 +146,11 @@ public class TutorService {
             Conversation conversation = previous;
             if (conversation == null) {
                 long id = insertConversation(userId, request.message().trim(), language, now);
+                jdbc.update("UPDATE tutor_conversations SET language_id=? WHERE id=?", learning.id(), id);
                 jdbc.update("UPDATE tutor_conversations SET scenario=?, cefr_level=? WHERE id=?",
                         scenarioId, level, id);
                 conversation = new Conversation(id, title(request.message()), language, now, 0,
-                        scenarioId, level);
+                        scenarioId, level, learning.code());
             } else {
                 int updated = jdbc.update("""
                         UPDATE tutor_conversations SET updated_at=?, version=version+1
@@ -145,7 +162,7 @@ public class TutorService {
                 }
                 conversation = new Conversation(conversation.id(), conversation.title(),
                         conversation.teachingLanguage(), now, conversation.version() + 1,
-                        scenarioId, level);
+                        scenarioId, level, learning.code());
             }
             Message userMessage = insertMessage(conversation.id(), "user", request.message().trim(), now);
             Message assistantMessage = insertMessage(conversation.id(), "assistant", answer, now);
@@ -153,13 +170,14 @@ public class TutorService {
         });
     }
 
-    public Usage usage(Authentication authentication) {
+    public Usage usage(Authentication authentication, String target) {
         long userId = userId(authentication);
         Integer used = jdbc.queryForObject("""
                 SELECT COALESCE(SUM(message_count),0) FROM tutor_usage
                 WHERE user_id=? AND usage_date=?
                 """, Integer.class, userId, Date.valueOf(LocalDate.now(ZoneOffset.UTC)));
-        return new Usage(used == null ? 0 : used, dailyLimit, suggestedLevel(userId));
+        return new Usage(used == null ? 0 : used, dailyLimit,
+                suggestedLevel(userId, languages.resolve(authentication, target).id()));
     }
 
     /** Counts the message before the model is called, so parallel requests cannot pass the limit. */
@@ -187,13 +205,13 @@ public class TutorService {
     }
 
     /** The highest level in which the learner has completed a lesson. */
-    private String suggestedLevel(long userId) {
+    private String suggestedLevel(long userId, long languageId) {
         return jdbc.query("""
                 SELECT c.cefr_code FROM lesson_progress p
                 JOIN lessons l ON l.id=p.lesson_id JOIN units u ON u.id=l.unit_id
                 JOIN courses c ON c.id=u.course_id JOIN cefr_levels v ON v.code=c.cefr_code
-                WHERE p.user_id=? AND p.status='COMPLETED' ORDER BY v.sort_order DESC LIMIT 1
-                """, rs -> rs.next() ? rs.getString(1) : "A0", userId);
+                WHERE p.user_id=? AND c.language_id=? AND p.status='COMPLETED' ORDER BY v.sort_order DESC LIMIT 1
+                """, rs -> rs.next() ? rs.getString(1) : "A0", userId, languageId);
     }
 
     public void deleteConversation(Authentication authentication, long conversationId) {
@@ -238,13 +256,8 @@ public class TutorService {
     }
 
     private Conversation requireConversation(long userId, long conversationId) {
-        List<Conversation> result = jdbc.query("""
-                SELECT id, title, teaching_language, updated_at, version, scenario, cefr_level
-                FROM tutor_conversations WHERE id=? AND user_id=?
-                """, (rs, row) -> new Conversation(rs.getLong("id"), rs.getString("title"),
-                rs.getString("teaching_language"), rs.getTimestamp("updated_at").toInstant(),
-                rs.getLong("version"),
-                rs.getString("scenario"), rs.getString("cefr_level")), conversationId, userId);
+        List<Conversation> result = jdbc.query(CONVERSATION_SELECT + " WHERE t.id=? AND t.user_id=?",
+                (rs, row) -> conversationRow(rs), conversationId, userId);
         if (result.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Conversation not found.");
         }

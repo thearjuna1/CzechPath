@@ -28,20 +28,20 @@ public class CatalogueService {
         return Map.of(
                 "levels", jdbc.queryForList("SELECT code,title FROM cefr_levels ORDER BY sort_order"),
                 "courses", jdbc.queryForList("""
-                        SELECT c.id,c.slug,c.cefr_code level,c.published,e.title titleEn,e.description descriptionEn,
+                        SELECT c.id,c.slug,c.cefr_code level,g.code language,c.published,e.title titleEn,e.description descriptionEn,
                                h.title titleHi,h.description descriptionHi
-                        FROM courses c
+                        FROM courses c JOIN languages g ON g.id=c.language_id
                         LEFT JOIN course_translations e ON e.course_id=c.id AND e.language_code='en'
                         LEFT JOIN course_translations h ON h.course_id=c.id AND h.language_code='hi'
-                        ORDER BY c.sort_order
+                        ORDER BY g.sort_order,c.sort_order
                         """),
                 "units", jdbc.queryForList("""
-                        SELECT u.id,u.course_id courseId,u.slug,u.published,c.cefr_code level,
+                        SELECT u.id,u.course_id courseId,u.slug,u.published,c.cefr_code level,g.code language,
                                e.title titleEn,e.description descriptionEn,h.title titleHi,h.description descriptionHi
-                        FROM units u JOIN courses c ON c.id=u.course_id
+                        FROM units u JOIN courses c ON c.id=u.course_id JOIN languages g ON g.id=c.language_id
                         LEFT JOIN unit_translations e ON e.unit_id=u.id AND e.language_code='en'
                         LEFT JOIN unit_translations h ON h.unit_id=u.id AND h.language_code='hi'
-                        ORDER BY c.sort_order,u.sort_order
+                        ORDER BY g.sort_order,c.sort_order,u.sort_order
                         """));
     }
 
