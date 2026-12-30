@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: ["gemma3:12b"]
+        model: ["gemma3:12b", "qwen2.5:7b", "gemma3:4b"]
     services:
       mysql:
         image: mysql:8.4.11
