@@ -60,6 +60,11 @@ def main():
             for alert in page.get_by_role("alert").all_inner_texts():
                 print(f"notice on {path}: {alert}")
 
+        def complete_lesson():
+            # Wait for the server's answer: leaving the page sooner would cancel the request.
+            with page.expect_response(lambda r: r.url.endswith("/complete") and r.request.method == "POST"):
+                page.get_by_role("button", name="Complete lesson").click()
+
         # Register, verify through the real email, sign in.
         page.goto(BASE + "/register")
         page.fill("input[name=displayName]", "E2E Learner")
@@ -133,8 +138,7 @@ def main():
         page.get_by_label("Type your answer in Czech").fill("Ahoj")
         page.get_by_role("button", name="Check answer").click()
         expect(page.get_by_text("Correct · 100%")).to_be_visible()
-        page.get_by_role("button", name="Complete lesson").click()
-        page.wait_for_load_state("networkidle")
+        complete_lesson()
 
         # A matching exercise and a recording, added through the editor.
         visit("/admin", "admin-again")
@@ -249,8 +253,7 @@ def main():
         page.get_by_label("Type your answer in German").fill("Hallo!")
         page.get_by_role("button", name="Check answer").click()
         expect(page.get_by_text("Correct · 100%")).to_be_visible()
-        page.get_by_role("button", name="Complete lesson").click()
-        page.wait_for_load_state("networkidle")
+        complete_lesson()
         visit("/dashboard", "dashboard-german")
         expect(page.get_by_role("button", name=re.compile("German.*55 XP"))).to_be_visible()
         for width in (1280, 1440):
