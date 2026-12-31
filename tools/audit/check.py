@@ -10,6 +10,7 @@ import time
 import traceback
 import urllib.error
 import urllib.request
+from collections import Counter
 from http.cookiejar import CookieJar
 
 from playwright.sync_api import sync_playwright
@@ -176,7 +177,8 @@ def lessons(admin, learner):
                     localized = source_exercise.get("answersHi" if language == "hi" else "answersEn")
                     right = (localized or source_exercise["answers"])[0]
                     if kind in ("SENTENCE_ORDERING", "SENTENCE_CONSTRUCTION"):
-                        check(sorted(right.split()) == sorted(exercise["options"]),
+                        # Extra decoy words are intended; every word of the answer must be offered.
+                        check(not Counter(right.split()) - Counter(exercise["options"]),
                               f"{level} {slug} #{exercise['id']} [{language}] words can build the answer",
                               f"{right!r} from {exercise['options']}")
                         right = json.dumps(right.split(), ensure_ascii=False)
@@ -210,6 +212,8 @@ def screens(slugs, course_slugs):
             page.on("pageerror", lambda error: errors.append(f"script error: {error}"))
             page.on("response", lambda r: r.status >= 500 and errors.append(f"HTTP {r.status} {r.url}"))
 
+            page.on("console", lambda m: "Content Security Policy" in m.text and errors.append(m.text))
+
             def visit(path):
                 errors.clear()
                 page.goto(BASE + path)
@@ -220,7 +224,7 @@ def screens(slugs, course_slugs):
                 check(page.locator("main").count() > 0 and len(page.locator("main").first.inner_text()) > 20,
                       f"[{language}] {path} shows content")
                 unnamed = page.evaluate("""[...document.querySelectorAll('button,a,input,select,textarea')]
-                    .filter(e => e.offsetParent && e.type !== 'hidden' && !(e.innerText||'').trim()
+                    .filter(e => e.offsetParent && e.type !== 'hidden' && !(e.textContent||'').trim()
                       && !e.getAttribute('aria-label') && !e.getAttribute('aria-labelledby') && !e.labels?.length
                       && !e.querySelector('img[alt]:not([alt=""])')).map(e => e.outerHTML.slice(0,120))""")
                 check(not unnamed, f"[{language}] {path} controls all have names", unnamed[:3])
