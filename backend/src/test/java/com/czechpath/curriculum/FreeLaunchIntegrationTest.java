@@ -56,7 +56,7 @@ class FreeLaunchIntegrationTest {
     void signedInLearnersOpenPaidLessonsAndSignedOutVisitorsDoNot() throws Exception {
         mockMvc.perform(get("/api/public/site")).andExpect(jsonPath("$.allLessonsFree").value(true));
         mockMvc.perform(get("/api/curriculum/lessons/numbers-and-time"))
-                .andExpect(jsonPath("$.premiumLocked").value(true));
+                .andExpect(status().isForbidden());
         Cookie session = registerVerifyAndLogin(email);
         mockMvc.perform(get("/api/curriculum/lessons/numbers-and-time").cookie(session))
                 .andExpect(status().isOk())
