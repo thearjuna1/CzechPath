@@ -25,6 +25,11 @@ public class OllamaTutorClient {
         this.model = model.trim();
     }
 
+    /** False until the site operator names a model; learners are then told the tutor is off. */
+    public boolean configured() {
+        return !model.isBlank();
+    }
+
     /**
      * Asks for one reply in the given JSON shape. Returns null if the model ran out of room,
      * so that a cut-off answer is never mistaken for a whole one.

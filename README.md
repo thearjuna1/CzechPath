@@ -74,7 +74,7 @@ Migrations V22 to V26 run on startup. V22 marks existing courses and learner dat
 - No other language than Czech has course content yet.
 - Explanations and the interface are available in English and Hindi only.
 - Voice practice compares words. It does not score accent or individual sounds. Voices and recognition depend on the learner's browser.
-- The AI tutor uses a small local model and can make mistakes in Czech.
+- The AI tutor should stay off for learners: none of the three tested local models passed ([docs/tutor-evaluation.md](docs/tutor-evaluation.md)). With no model set, the tutor page says it is switched off.
 - Payments have been tested against local stand-ins only until you run the test-mode steps in DEPLOY.md.
 
 ## Voice and tutor limits

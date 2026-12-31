@@ -1,12 +1,8 @@
 name: Tutor with a real local model
 
+# Manual only: a full run takes up to an hour, and no model has passed yet (docs/tutor-evaluation.md).
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - ".github/workflows/tutor-model.yml"
-      - "tools/tutor/**"
-      - "backend/src/main/java/com/czechpath/tutor/**"
 
 permissions:
   contents: read

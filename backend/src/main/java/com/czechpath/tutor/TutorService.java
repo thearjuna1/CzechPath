@@ -174,7 +174,7 @@ public class TutorService {
                 WHERE user_id=? AND usage_date=?
                 """, Integer.class, userId, Date.valueOf(LocalDate.now(ZoneOffset.UTC)));
         return new Usage(used == null ? 0 : used, dailyLimit,
-                suggestedLevel(userId, languages.resolve(authentication, target).id()));
+                suggestedLevel(userId, languages.resolve(authentication, target).id()), engine.available());
     }
 
     /** Counts the message before the model is called, so parallel requests cannot pass the limit. */

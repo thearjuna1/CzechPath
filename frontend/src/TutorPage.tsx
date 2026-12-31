@@ -18,7 +18,7 @@ type Conversation = {
 }
 
 type Scenario = { id: string; title: string; titleHi: string; minLevel: string }
-type Usage = { usedToday: number; dailyLimit: number; suggestedLevel: string }
+type Usage = { usedToday: number; dailyLimit: number; suggestedLevel: string; available?: boolean }
 const levels = ['A0', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2']
 
 type Message = {
@@ -136,6 +136,7 @@ export default function TutorPage() {
   }, [conversationId])
 
   const chosenLevel = level || usage?.suggestedLevel || 'A0'
+  const off = usage?.available === false
   const current = conversations.find((item) => item.id === conversationId)
 
   function dictate() {
@@ -197,6 +198,9 @@ export default function TutorPage() {
     <h1 className="mt-2 text-4xl font-bold">{text.title}</h1>
     <p className="mt-3 max-w-3xl text-slate-600 dark:text-slate-300">{text.intro}</p>
     <p className="mt-4 rounded-2xl bg-amber/20 p-4 text-sm leading-6">{text.notice}</p>
+    {off && <p role="status" className="mt-4 rounded-2xl bg-slate-100 p-4 font-semibold dark:bg-white/10">{language === 'hi'
+      ? 'इस साइट पर ट्यूटर अभी बंद है, इसलिए नए संदेश नहीं भेजे जा सकते। पाठ, फ़्लैशकार्ड और आवाज़ अभ्यास सामान्य रूप से चलते हैं।'
+      : 'The tutor is switched off on this site, so new messages cannot be sent. Lessons, flashcards and voice practice work as usual.'}</p>}
 
     {error && <p role="alert" className="mt-5 rounded-2xl bg-rose-50 p-4 text-sm text-rose-700 dark:bg-rose-950/40 dark:text-rose-200">{error}</p>}
 
@@ -262,7 +266,7 @@ export default function TutorPage() {
           <button type="button" className="button-secondary" onClick={dictate}>{about(language === 'hi' ? 'चेक में बोलें' : 'Speak in Czech')}</button>
           <div className="flex flex-wrap justify-between gap-3">
             {conversationId !== null && <button type="button" className="button-secondary" onClick={() => void deleteConversation()}>{text.delete}</button>}
-            <button className="button-primary ml-auto" type="submit" disabled={sending || !draft.trim()}>
+            <button className="button-primary ml-auto" type="submit" disabled={off || sending || !draft.trim()}>
               {sending ? text.sending : text.send}
             </button>
           </div>
