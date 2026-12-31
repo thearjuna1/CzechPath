@@ -1,5 +1,5 @@
 import { apiRequest } from './auth'
-import { PolicyLinks, PolicyPage, policyPaths } from './policies'
+import { useAllFree, PolicyLinks, PolicyPage, policyPaths } from './policies'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -126,6 +126,7 @@ function DeleteAccount() {
 
 function PricingPage() {
   const { t } = useLanguage()
+  const allFree = useAllFree()
   const [pricing, setPricing] = useState<Pricing[]>([])
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -145,6 +146,14 @@ function PricingPage() {
       .finally(() => setLoading(false))
     return () => controller.abort()
   }, [])
+
+  if (allFree) {
+    return <main className="mx-auto min-h-[70vh] max-w-3xl px-5 py-24 text-center sm:px-8">
+      <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">{t("Every lesson is free right now")}</h1>
+      <p className="mt-5 text-lg leading-8 text-slate-600 dark:text-slate-300">{t("Create an account or sign in to open all lessons. Nothing to pay.")}</p>
+      <Link to="/courses" className="button-primary mt-8 inline-block">{t("See the courses")}</Link>
+    </main>
+  }
 
   return <main className="mx-auto min-h-[70vh] max-w-7xl px-5 py-16 sm:px-8 sm:py-24">
     <div className="mx-auto max-w-3xl text-center">
@@ -595,6 +604,7 @@ function CourseCatalogue() {
 function LearningPath() {
   const { slug = '' } = useParams()
   const { language, t } = useLanguage()
+  const allFree = useAllFree()
   const [course, setCourse] = useState<CourseDetail | null>(null)
   const [error, setError] = useState('')
 
@@ -623,11 +633,11 @@ function LearningPath() {
             {unit.lessons.map((lesson) => <Link key={lesson.id} to={`/lessons/${lesson.slug}`} className="spotlight flex items-center justify-between gap-4 rounded-xl border border-slate-200 px-4 py-4 dark:border-indigo-300/10">
               <span className="flex min-w-0 items-start gap-3">
                 {lesson.status === 'COMPLETED' ? <CheckCircle2 size={20} className="mt-0.5 shrink-0 text-emerald" aria-label={t('Completed')} />
-                  : lesson.preview ? <ArrowRight size={20} className="mt-0.5 shrink-0 text-cobalt" aria-hidden="true" />
+                  : lesson.preview || allFree ? <ArrowRight size={20} className="mt-0.5 shrink-0 text-cobalt" aria-hidden="true" />
                   : <Lock size={20} className="mt-0.5 shrink-0 text-slate-500" aria-hidden="true" />}
                 <span><span className="block font-bold">{lesson.title}</span><span className="mt-1 block text-sm text-slate-500">{lesson.objective}</span></span>
               </span>
-              <span className="shrink-0 text-right"><span className={`block rounded-full px-3 py-1 text-xs font-bold ${lesson.preview ? 'bg-emerald/10 text-emerald' : 'bg-amber/10 text-amber-700'}`}>{lesson.preview ? t('Free preview') : t("Premium")}</span><span className="mt-1.5 inline-flex items-center gap-1 text-xs text-slate-500"><Clock size={12} aria-hidden="true" />{lesson.estimatedMinutes} min</span></span>
+              <span className="shrink-0 text-right"><span className={`block rounded-full px-3 py-1 text-xs font-bold ${lesson.preview || allFree ? 'bg-emerald/10 text-emerald' : 'bg-amber/10 text-amber-700'}`}>{allFree ? t('Free') : lesson.preview ? t('Free preview') : t("Premium")}</span><span className="mt-1.5 inline-flex items-center gap-1 text-xs text-slate-500"><Clock size={12} aria-hidden="true" />{lesson.estimatedMinutes} min</span></span>
             </Link>)}
           </div>
         </section>)}

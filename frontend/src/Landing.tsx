@@ -4,6 +4,7 @@ import { ArrowRight, Check, Flame, Headphones, Layers, MessagesSquare, Route, Vo
 import { useVoices } from './audio'
 import { useLanguage } from './i18n'
 import { Ring } from './ui'
+import { useAllFree } from './policies'
 import { getVoices, speakText } from './voice'
 
 const previewWords = [
@@ -25,6 +26,7 @@ const levels = [
 
 export default function Landing() {
   const { t } = useLanguage()
+  const allFree = useAllFree()
   return <main>
     <section className="mx-auto grid max-w-7xl items-center gap-12 px-5 pb-16 pt-14 sm:px-8 sm:pt-20 lg:grid-cols-[1.1fr_.9fr] lg:pb-24 lg:pt-24">
       <div>
@@ -46,7 +48,7 @@ export default function Landing() {
     <section className="mx-auto max-w-7xl px-5 py-16 sm:px-8 sm:py-20">
       <div className="panel spotlight flex flex-col items-start justify-between gap-6 px-7 py-9 sm:flex-row sm:items-center sm:px-10 sm:py-12">
         <div><h2 className="text-3xl font-bold">{t('Ready to find your CzechPath?')}</h2><p className="mt-2 text-slate-600 dark:text-slate-300">{t('Your next chapter starts with ahoj.')}</p></div>
-        <Link to="/pricing" className="button-primary inline-flex shrink-0 items-center gap-2">{t('Explore pricing')} <ArrowRight size={18} aria-hidden="true" /></Link>
+        <Link to={allFree ? '/courses' : '/pricing'} className="button-primary inline-flex shrink-0 items-center gap-2">{allFree ? t('See the courses') : t('Explore pricing')} <ArrowRight size={18} aria-hidden="true" /></Link>
       </div>
     </section>
   </main>

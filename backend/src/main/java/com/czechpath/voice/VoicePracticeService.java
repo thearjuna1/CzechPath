@@ -28,6 +28,10 @@ public class VoicePracticeService {
 
     private final LanguageService languages;
 
+    /** Set while the site is free: every signed-in learner can open every lesson. */
+    @org.springframework.beans.factory.annotation.Value("${czechpath.all-lessons-free:false}")
+    private boolean allLessonsFree;
+
     public VoicePracticeService(JdbcTemplate jdbc, LanguageService languages) {
         this.jdbc = jdbc;
         this.languages = languages;
@@ -185,6 +189,9 @@ public class VoicePracticeService {
     private boolean hasPremiumAccess(long userId, Authentication authentication) {
         if (authentication.getAuthorities().stream()
                 .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()))) {
+            return true;
+        }
+        if (allLessonsFree) {
             return true;
         }
         Integer count = jdbc.queryForObject("""

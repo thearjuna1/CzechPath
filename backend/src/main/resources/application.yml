@@ -55,6 +55,7 @@ server:
       timeout: 30m
 
 czechpath:
+  all-lessons-free: ${CZECHPATH_ALL_LESSONS_FREE:false}
   # Shown on the privacy, terms and refund pages. Those pages are linked only once name and email are set.
   site:
     operator-name: ${CZECHPATH_OPERATOR_NAME:}

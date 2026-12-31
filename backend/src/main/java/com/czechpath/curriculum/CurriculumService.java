@@ -34,6 +34,10 @@ public class CurriculumService {
 
     private final LanguageService languages;
 
+    /** Set while the site is free: every signed-in learner can open every lesson. */
+    @org.springframework.beans.factory.annotation.Value("${czechpath.all-lessons-free:false}")
+    private boolean allLessonsFree;
+
     public CurriculumService(JdbcTemplate jdbc, ObjectMapper objectMapper,
                              GamificationService gamificationService, LanguageService languages) {
         this.languages = languages;
@@ -616,6 +620,9 @@ public class CurriculumService {
                 authentication.getName().toLowerCase(Locale.ROOT));
         if (userId == null) {
             return false;
+        }
+        if (allLessonsFree) {
+            return true;
         }
         Integer count = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM access_entitlements

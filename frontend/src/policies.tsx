@@ -9,6 +9,20 @@ type Site = { operatorName: string; contactEmail: string; refundDays: number | n
 
 let cached: Promise<Site | null> | null = null
 
+/** True while the operator offers every lesson free to signed-in learners. */
+export function useAllFree() {
+  const [free, setFree] = useState(false)
+  useEffect(() => {
+    let active = true
+    fetch('/api/public/site')
+      .then((response) => (response.ok ? response.json() as Promise<{ allLessonsFree?: boolean }> : null))
+      .then((site) => { if (active) setFree(site?.allLessonsFree === true) })
+      .catch(() => {})
+    return () => { active = false }
+  }, [])
+  return free
+}
+
 function useSite() {
   const [site, setSite] = useState<Site | null>(null)
   useEffect(() => {

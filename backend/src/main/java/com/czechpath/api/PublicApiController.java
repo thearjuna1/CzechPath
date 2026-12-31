@@ -19,10 +19,11 @@ public class PublicApiController {
     public PublicApiController(RegionalPricingRepository pricingRepository,
                                @Value("${czechpath.site.operator-name:}") String operatorName,
                                @Value("${czechpath.site.contact-email:}") String contactEmail,
-                               @Value("${czechpath.site.refund-days:}") String refundDays) {
+                               @Value("${czechpath.site.refund-days:}") String refundDays,
+                               @Value("${czechpath.all-lessons-free:false}") boolean allLessonsFree) {
         this.pricingRepository = pricingRepository;
         this.site = new SiteResponse(operatorName.trim(), contactEmail.trim(),
-                refundDays.trim().matches("[0-9]{1,3}") ? Integer.valueOf(refundDays.trim()) : null);
+                refundDays.trim().matches("[0-9]{1,3}") ? Integer.valueOf(refundDays.trim()) : null, allLessonsFree);
     }
 
     @GetMapping("/health")
@@ -36,7 +37,7 @@ public class PublicApiController {
         return site;
     }
 
-    public record SiteResponse(String operatorName, String contactEmail, Integer refundDays) {
+    public record SiteResponse(String operatorName, String contactEmail, Integer refundDays, boolean allLessonsFree) {
     }
 
     @GetMapping("/pricing")

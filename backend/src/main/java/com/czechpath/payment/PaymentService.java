@@ -25,6 +25,10 @@ public class PaymentService {
     private final TransactionTemplate transaction;
     private final List<PaymentGateway> gateways;
 
+    /** Nothing is sold while every lesson is free. */
+    @org.springframework.beans.factory.annotation.Value("${czechpath.all-lessons-free:false}")
+    private boolean allLessonsFree;
+
     public PaymentService(JdbcTemplate jdbc, TransactionTemplate transaction, List<PaymentGateway> gateways) {
         this.jdbc = jdbc;
         this.transaction = transaction;
@@ -46,7 +50,7 @@ public class PaymentService {
                 """, (rs, row) -> {
             PaymentGateway gateway = gatewayFor(rs.getString("region_code"));
             return new Option(rs.getString("region_code"), rs.getString("currency"), rs.getLong("amount_minor"),
-                    rs.getString("display_amount"), gateway.provider(), gateway.available());
+                    rs.getString("display_amount"), gateway.provider(), !allLessonsFree && gateway.available());
         });
     }
 
