@@ -36,6 +36,8 @@ cp-compose --profile tutor up -d --build
 
 The first start downloads the model (several GB). `cp-compose logs -f ollama-model` shows progress.
 
+**Launch free:** set `CZECHPATH_ALL_LESSONS_FREE=true` and leave payments off. Every signed-in learner gets every lesson. When you start charging, set it to `false`, set up payments (section 5) and run `cp-compose up -d`. Learners keep their progress, but lessons outside the free preview lock until they buy.
+
 ## 4. Become the administrator
 
 1. Set `CZECHPATH_ADMIN_EMAIL` to your address.

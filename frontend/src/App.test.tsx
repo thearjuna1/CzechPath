@@ -432,6 +432,19 @@ describe('CzechPath public pages', () => {
     expect(screen.getByRole('button', { name: 'Send question' })).toBeDisabled()
   })
 
+  it('offers no price and says lessons are free when the site is set to free', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const path = String(input)
+      if (path === '/api/public/site') return jsonResponse({ operatorName: '', contactEmail: '', refundDays: null, allLessonsFree: true })
+      if (path === '/api/public/pricing') return jsonResponse([])
+      return jsonResponse({ message: 'Unexpected request.' }, 401)
+    })
+    renderApp('/pricing')
+
+    expect(await screen.findByRole('heading', { name: 'Every lesson is free right now' })).toBeInTheDocument()
+    expect(screen.queryByText('Simple, regional pricing')).not.toBeInTheDocument()
+  })
+
   it('logs in through the API and displays the authenticated learner profile', async () => {
     const user = userEvent.setup()
     vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
