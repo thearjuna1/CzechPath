@@ -32,7 +32,7 @@ public final class TutorDtos {
             Message assistantMessage) {
     }
 
-    public record Usage(int usedToday, int dailyLimit, String suggestedLevel) {
+    public record Usage(int usedToday, int dailyLimit, String suggestedLevel, boolean available) {
     }
 
     record OllamaMessage(String role, String content) {

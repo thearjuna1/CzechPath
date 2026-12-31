@@ -29,6 +29,10 @@ public class TutorEngine {
     private final OllamaTutorClient client;
     private final ObjectMapper json = new ObjectMapper();
 
+    public boolean available() {
+        return client.configured();
+    }
+
     public TutorEngine(OllamaTutorClient client) {
         this.client = client;
     }
